@@ -22,7 +22,7 @@ DZ = float(os.environ.get("POCKET_DZ", "14"))
 PHI_TOP = np.radians(float(os.environ.get("PHI_TOP", "20")))
 t0 = time.time()
 
-core = pickle.load(open(os.path.join(HERE, "..", "p1", "upper_o%s_nz%s.pkl" % (os.environ.get("CORE_O", "2"), os.environ.get("CORE_NZ", "32"))), "rb"))
+core = pickle.load(open(os.path.join(HERE, "..", "p1", "upper_o%s_nz%s.pkl" % (os.environ.get("CORE_O", "2"), os.environ.get("CORE_NZ", "64"))), "rb"))
 qm = core.quad_mesh
 bf = np.where(np.asarray(hexmesh.boundary_face_ids(core)))[0]
 cp = np.asarray(qm.points)[np.asarray(qm.corners)[bf]]
