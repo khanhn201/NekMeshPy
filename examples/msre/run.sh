@@ -1,5 +1,5 @@
 #!/bin/bash
-# Rebuild the MSRE fuel-salt hex mesh (linear, core NZ=32) from the shipped CAD-derived inputs
+# Rebuild the MSRE fuel-salt hex mesh (linear, core NZ=64) from the shipped CAD-derived inputs
 # (p1/lattice.pkl, p4/rim_exclude.npy, p4/bore_axes.npy, p4/pipe_axis.npy).  Every output lands next to its
 # script; the finished mesh is finish/msre.{re2,vtu,pkl}, and with its channel boundary layer, order 2,
 # bl/msre_bl.{re2,vtu}.
@@ -9,7 +9,7 @@
 #   PAR=0 ./run.sh       everything in sequence (default PAR=1: independent work runs concurrently)
 # Steps run in a memory-capped systemd scope when available (MEM, default 64G per step); NOCAP=1 skips it.
 set -eo pipefail
-export ORDER=${ORDER:-2} CORE_NZ=${CORE_NZ:-32} CORE_O=${ORDER:-2}
+export ORDER=${ORDER:-2} CORE_NZ=${CORE_NZ:-64} K_DOME=${K_DOME:-12} DZ_COL=${DZ_COL:-17} U_REF=${U_REF:-2} CORE_O=${ORDER:-2}
 ROOT=$(cd "$(dirname "$0")" && pwd)
 export PYTHONPATH=$(cd "$ROOT/../.." && pwd)${PYTHONPATH:+:$PYTHONPATH}
 MEM=${MEM:-64G}
@@ -59,8 +59,8 @@ fan() {     # fan <name> <dir> <script> <args...> : one process per argument, al
     for p in "${pids[@]}"; do wait $p || { echo "!! $st failed, see logs/$st.*.log"; exit 1; }; done
 }
 
-stage section p1 bash -c "python build_section.py && cp section.pkl section_presmooth.pkl && python smooth_bores.py"
-bg    core    p1 python upper.py $ORDER $CORE_NZ                         # core -> upper_o2_nz32.pkl
+stage section p1 bash -c "python build_section.py && cp section.pkl section_presmooth.pkl && python smooth_bores.py && cp section.pkl section_coarse.pkl && python refine_pyr.py section_coarse.pkl section.pkl"
+bg    core    p1 python upper.py $ORDER $CORE_NZ                         # core -> upper_o2_nz64.pkl
 bg    top     p5 bash -c "python head_top.py && python skin.py"          # top head -> head_top.pkl
 stage topology  p4 python topo2.py                                       # lattice + lofted rim strip -> topo2.pkl
 [ "$FROM" = bottom ] && go=1

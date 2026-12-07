@@ -77,7 +77,7 @@ print("diced mesh: %d hexes, %d lines (%d on the boundary), %d faces (%d boundar
     len(Hc), len(L), bl.sum(), len(Qc), bq.sum(), time.time() - t0), flush=True)
 
 # ---- reference: boundary entities of the order-2 parts ----
-parts = [os.path.join(R, "p1", "upper_o2_nz32.pkl"), os.path.join(R, "p5", "head_top.pkl"), os.path.join(R, "p5", "pocket.pkl"),
+parts = [os.path.join(R, "p1", "upper_o%s_nz%s.pkl" % (os.environ.get("CORE_O", "2"), os.environ.get("CORE_NZ", "64"))), os.path.join(R, "p5", "head_top.pkl"), os.path.join(R, "p5", "pocket.pkl"),
          os.path.join(R, "p4", "volute.pkl"), os.path.join(R, "p4", "dc3.pkl")] + sorted(glob.glob(os.path.join(R, "p4", "band_*.pkl")))
 reA, reB, rev, rfC, rfv = [], [], [], [], []
 for f in parts:

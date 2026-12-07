@@ -4,7 +4,7 @@ Every zone is a loft of the section (or a subset of it) between two height field
 evaluated at every node, so the 45-degree pyramid faces land exactly on hex faces:
 the pyramid is planar over each quad because its creases (joints = valleys,
 diagonals = ridges) are section edges."""
-import pickle, sys, time
+import os, pickle, sys, time
 import numpy as np
 from geom import *
 from q2d import Sec
@@ -12,9 +12,10 @@ from nekmeshpy import quadmesh, hexmesh
 from nekmeshpy.io.writer import to_vtu
 
 ORDER = int(sys.argv[1]) if len(sys.argv) > 1 else 2
-NZ = int(sys.argv[2]) if len(sys.argv) > 2 else 32
+NZ = int(sys.argv[2]) if len(sys.argv) > 2 else 64
 Z_TOP = 2070.0
 NZ_EDGE = 2
+U_REF = int(os.environ.get("U_REF", "2"))   # z-layer factor of the stringer-top zones
 LAT = pickle.load(open("lattice.pkl", "rb"))
 CELLS = LAT["cells"]
 TALL = {(i, 0) for i in range(-13, 14) if abs(i) >= 3} | {(0, j) for j in range(-13, 14) if abs(j) >= 3}
@@ -142,9 +143,9 @@ if __name__ == "__main__":
                               element_tags="fluid", first_tag="inlet", last_tag="")
     blocks = [
               zone(secs["C"], flat(Z_CORE0), F1, NZ, "", ""),
-              zone(secs["U1a"], F1, flat(Z_POST), 3, "wall", "wall"),
-              zone(secs["U1b"], flat(Z_POST), F2, 3, "wall", "wall"),
-              zone(secs["U2"], F2, flat(Z_TOP), 2, "wall", "outlet")]
+              zone(secs["U1a"], F1, flat(Z_POST), 3 * U_REF, "wall", "wall"),
+              zone(secs["U1b"], flat(Z_POST), F2, 3 * U_REF, "wall", "wall"),
+              zone(secs["U2"], F2, flat(Z_TOP), 2 * U_REF, "wall", "outlet")]
     import bores
     blocks += bores.build(full, lab, cen, F1, NZ)
     print("zones built %.1fs" % (time.time() - t0), [len(b.hexes) for b in blocks])

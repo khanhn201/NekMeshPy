@@ -9,7 +9,7 @@ from nekmeshpy.io.writer import to_vtu
 
 t0 = time.time()
 parts = {}
-parts["core"] = pickle.load(open(os.path.join(HERE, "..", "p1", "upper_o%s_nz%s.pkl" % (os.environ.get("CORE_O", "2"), os.environ.get("CORE_NZ", "32"))), "rb"))
+parts["core"] = pickle.load(open(os.path.join(HERE, "..", "p1", "upper_o%s_nz%s.pkl" % (os.environ.get("CORE_O", "2"), os.environ.get("CORE_NZ", "64"))), "rb"))
 OUT = os.environ.get("OUT", "msre")
 for b in ["A", "B", "C", "D", "E", "F3", "F2", "F1", "F0", "H", "I", "J", "KN"]:
     parts["band_" + b] = pickle.load(open(os.path.join(HERE, "band_%s.pkl" % b), "rb"))

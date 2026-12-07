@@ -27,12 +27,12 @@ ZT = 2708.1                                            # top plate
 ZB, RB, XE = 2561.9, 64.1, 635.0                       # branch axis height, radius, outlet plane
 D0 = 10.0                                              # skin thickness
 H_RIM = 9.0                                            # inner volume's rim height above the cap
-K_DOME = 3
+K_DOME = int(os.environ.get("K_DOME", "12"))
 R_SEL = 118.0
 R_PULL = 120.0                                         # outline pulled to this radius
 LAM = 0.3                                              # outline radius: keep 30% of its jag
 SW = 42.0                                              # half side of the branch duct
-DZ_COL = 50.0
+DZ_COL = float(os.environ.get("DZ_COL", "17.0"))
 DX_DUCT = 20.0
 G = gll_nodes(ORDER)
 

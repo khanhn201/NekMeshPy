@@ -11,10 +11,12 @@ Output: `finish/msre.re2`, `finish/msre.vtu` and `finish/msre.pkl` (a linear `He
 No pillows anywhere: the bottom rim is a strip lofted from the lattice onto the wall, and the 48
 lower-head vanes are a skin lofted onto the vane surfaces.
 
-- **Size and validity:** 2,294,549 hexes on the reference run, core `NZ=32`. Every check in
-  `hexmesh.report` passes: zero inverted corners, zero twisted faces, **zero overlapping element
-  pairs** (the exact trilinear test), and clean when sampled at the solver's order N=7 (min
-  +0.012; nekRS's Jacobian ratio min 0.0034). Min corner scaled Jacobian 0.025, shortest edge 0.133 mm.
+- **Size and validity:** 4,060,093 hexes on the reference run (the defaults: core `NZ=64`, 12 dome
+  layers, refined stringer tops, see *Settings*). Every check in `hexmesh.report` passes: zero
+  inverted corners, zero twisted faces, **zero overlapping element pairs** (the exact trilinear
+  test), and clean when sampled at the solver's order N=7 (min +0.0000, positive; nekRS's Jacobian
+  ratio min 2.7e-5). Min corner scaled Jacobian 0.025, shortest edge 0.133 mm. The coarser
+  settings `CORE_NZ=32 K_DOME=3 U_REF=1 DZ_COL=50` give the earlier 2,294,549-hex mesh.
 - **Connectivity:** one component, watertight (no pinch edges), conformal (no hanging points, no
   improper element pairs). All boundary faces are tagged. The written `.re2` passes nekRS/parRSB's
   `parCon` checks (`p4/re2check.py`); it stays unambiguous for `connectivityTol` below about 0.27
@@ -25,8 +27,8 @@ lower-head vanes are a skin lofted onto the vane surfaces.
   |---|---|---|---|
   | inlet | `v  ` | 1 | 332 |
   | outlet | `O  ` | 2 | 140 |
-  | wall | `W  ` | 3 | all others (649,246) |
-  | channel | `W  ` | 4 | 431,664 (fuel-channel side walls in the core, incl. the tall cells' channels up to the post tops) |
+  | wall | `W  ` | 3 | all others (728,438) |
+  | channel | `W  ` | 4 | 863,328 (fuel-channel side walls in the core, incl. the tall cells' channels up to the post tops) |
 
 This is a multi-script pipeline, not a flat example. `tests/test_examples.py` runs only the
 top-level `examples/*.py`, so it does not run this. The code was developed in `scratch/kirk`
@@ -40,13 +42,15 @@ No gmsh meshing is used anywhere. gmsh only *reads* the STEP in `cad/` to measur
 ./run.sh                      # full chain (see below for timing) on a 72-core machine
 FROM=polish ./run.sh          # restart at a stage
 PAR=0 ./run.sh                # everything in sequence
-MEM=96G CORE_NZ=64 ./run.sh   # memory cap per step, finer core (dz ~25 mm)
+MEM=96G CORE_NZ=32 ./run.sh   # memory cap per step, coarser core (dz ~49 mm)
 NOCAP=1 ./run.sh              # no systemd memory scope (e.g. on a server without user systemd)
 ```
 
 Each step runs inside `systemd-run --user --scope -p MemoryMax=$MEM` when user systemd is
-available. An uncapped run of the larger steps can exhaust a small machine. Peak memory is about
-25 GB (the finishing steps and the full report, which fork worker processes; the default `MEM` is 64G).
+available. An uncapped run of the larger steps can exhaust a small machine. Peak memory was about
+25 GB at `CORE_NZ=32` (the finishing steps and the full report, which fork worker processes; the
+default `MEM` is 64G); the 4.06M-hex reference run used `MEM=96G` on a 72-core machine, about 2 h
+including the boundary layer and order 2.
 
 With `PAR=1` (the default), independent work runs concurrently:
 - **Bottom levels:** the top level runs first (level AB copies it), then the other 13 levels at once.
@@ -58,7 +62,7 @@ With `PAR=1` (the default), independent work runs concurrently:
 Each step writes `logs/<stage>.log`.
 
 Stage names (for `FROM`): `section core top topology bottom levels bands head downcomer L2 untangle
-l2overlap pocket assemble pinch smooth polish overlap revert export`.
+l2overlap pocket assemble pinch smooth polish overlap revert export bl order2 export_bl`.
 Each stage writes a checkpoint `.pkl` next to its script, and the next stage reads it. Any stage can
 therefore be rerun alone with its script, for example `cd p4 && python inlet2.py`.
 
@@ -121,10 +125,17 @@ is conformal.
   graphite-to-can gap are included. `smooth_bores.py` then smooths the thimble and basket bore rings
   with the toolkit smoother. Built with `q2d.Sec`, a small 2D quad builder with exact
   curved edges: `arc`, composite curves, and an `"fn"` edge that evaluates a callable.
+- `refine_pyr.py`: refines the stringer tops in the section. Every dual chord of quads that stays inside
+  the pyramid graphite (`gr`, the outer strip at RG excluded) is split once, which adds one row of quads
+  to each pyramid face, parallel to its channel. A chord that would cut a channel, gap, bore or post
+  quad is left alone, so the channel zone and everything below are unchanged. The new nodes lie on the
+  face planes, so the 45° faces stay exact. 14,104 → 27,480 `gr` quads; 728 stay coarse (the RG strip,
+  a few cut edge faces, and the faces in front of the 4 thimble openings).
 - `upper.py ORDER NZ`: lofts the core from z 411.29 with `NZ` layers through the channel zone. The
   side walls of the `chan` quads are tagged `channel` in every core zone (the tall cells keep their channels above 1986); the graphite-to-can gap stays `wall`. It
   then lofts the stringer-top zones (45° chamfers, pyramids, post tips to 2070) between per-node
-  height fields. `bores.py` builds the 4 thimble and basket bores.
+  height fields: 3, 3 and 2 layers times `U_REF` (pyramid → post top → tall-pyramid base → 2070).
+  `bores.py` builds the 4 thimble and basket bores.
 
 ### p3 + p4: bottom lattice zone (bands)
 
@@ -189,9 +200,9 @@ is conformal.
 ### p5: top head
 
 - `head_top.py`: an inner volume that does not touch the CAD.
-  1. The z = 2070 cap section is lofted to an inner dome.
+  1. The z = 2070 cap section is lofted to an inner dome in `K_DOME` layers.
   2. An outlet column is extruded up to the top plate, from section quads selected and smoothed in
-     polar coordinates (`top_shift`).
+     polar coordinates (`top_shift`), in rows of about `DZ_COL`.
   3. A branch duct runs along +x to the outlet plane.
 
   Quads made curved-invalid by the warp are straightened (`straighten_bad`).
@@ -235,7 +246,7 @@ is conformal.
   topologically parallel edges, with which end is the wall. A sheet edge is split `BL` from its wall
   end (0.762 mm, 0.05 after the case's `1/15.24` mm scaling), relaxing over `D` = 25 mm to a plain
   halving where the sheet runs on through the plenums, so no thin cell crosses the domain. A conformal
-  hex mesh cannot stop a sheet, only relax it. 2.29M -> 2.90M hexes, watertight and conformal.
+  hex mesh cannot stop a sheet, only relax it. 4.06M -> 5.32M hexes, watertight and conformal.
 - `order2.py`: order 2. Boundary edge midpoints are the exact nodes of the order-2 parts (core, bands,
   downcomer, volute, top head, pocket), matched by their corners; the lower head's are projected onto
   the vane, shell and vessel surfaces (a projection moving a node more than a quarter of its edge is
@@ -246,7 +257,7 @@ is conformal.
 - `export_bl.py`: the `.re2` with one `'m'` curve record per curved edge (`to_re2`'s default above
   order 1), and the `.vtu`. `nekview.py` samples the mesh Nek builds at N=2 and N=7.
 
-The layer costs pressure iterations: about 440k wall cells are 0.76 mm by ~50 mm (aspect ratio ~65,
+The layer costs pressure iterations. Measured on the earlier 2.29M mesh: about 440k wall cells are 0.76 mm by ~50 mm (aspect ratio ~65,
 against ~4k cells above 50 before), and nekRS's pressure solve takes about 4x the iterations of the
 mesh without it.
 
@@ -258,7 +269,10 @@ The values marked *as run* are what produced the mesh described above.
 |---|---|---|
 | `ORDER` | 2 | order of the core, top head, bands and downcomer blocks; the assembly is linear (`LINEAR=1`) |
 | `L2_ORDER` (vloft) | 1 | order the lower head is built at |
-| `CORE_NZ` | 32 | layers in the core channel zone (dz ≈ 49 mm) |
+| `CORE_NZ` | 64 | layers in the core channel zone (dz ≈ 25 mm) |
+| `U_REF` (upper) | 2 | z-layer factor of the stringer-top zones (3, 3, 2 layers each at 1) |
+| `K_DOME` (head_top) | 12 | layers of the top-head dome |
+| `DZ_COL` (head_top) | 17 | row height (mm) of the outlet column, about the dome's layer thickness |
 | `RIM` (bands) | 1 | mesh the bottom rim region |
 | `GMIN` (topo2) | 2.0 | lattice quads kept at least this far inside the wall, at every level |
 | `RING_SITES_ONLY`, `RING_FREE_R` (levels) | 1, 80 | template rings freed only this close to the wall |
