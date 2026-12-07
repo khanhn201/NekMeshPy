@@ -6,7 +6,8 @@ topologically parallel edges (an edge class), carried with which end is the wall
     t = w * min(BL / |uv|, 1/2) + (1 - w) / 2,     w = cosine ramp of the distance from u to the TAG wall (D)
 so the layer is BL thick on the wall and relaxes to an ordinary halving wherever the sheet runs on (bands,
 heads).  Every sheet hex is split along each sheet axis it carries (tensor split).  Tags are carried from
-the parent faces.
+the parent faces.  On a conjugate mesh (element tag "solid") the layer is grown from the fluid side of
+the TAG faces only, and the fluid/solid interface faces keep their names.
 usage: dice.py in.pkl out.pkl   env TAG=channel BL=0.762 D=25"""
 import os, sys, time, pickle, collections
 import numpy as np
@@ -100,6 +101,9 @@ def main():
     ftag = m.face_tags.to_dense()
     etag = m.element_tags.to_dense() if len(m.element_tags) else None
     he, lf = np.nonzero(ftag[HF] == TAG)
+    if etag is not None:                                   # conjugate mesh: the layer is grown on the fluid side only
+        keep_ = etag[he] != "solid"
+        he, lf = he[keep_], lf[keep_]
     seeds = [(int(h), int(FAX[f]), int(FSIDE[f])) for h, f in zip(he, lf)]
     print("%d hexes, %d '%s' faces (%.0fs)" % (E, len(seeds), TAG, time.time() - t0), flush=True)
     side, wall, bad = sheet(H, seeds)
@@ -231,6 +235,12 @@ def main():
     nm = HexMesh.from_corners(Xall, allH, et)
     NF = np.asarray(nm.hexes)
     bnd = np.asarray(hexmesh.boundary_face_ids(nm))
+    if et is not None:                                     # a fluid/solid interface keeps its name too
+        sol = et.to_dense() == "solid"
+        ns_ = np.zeros(len(bnd), int); nf_ = np.zeros(len(bnd), int)
+        for k in range(6):
+            np.add.at(ns_, NF[:, k], sol); np.add.at(nf_, NF[:, k], ~sol)
+        bnd = bnd | ((ns_ == 1) & (nf_ == 1))
     for name in sorted(set(ctag[ctag != ""].tolist())):
         hh, ff = np.nonzero(ctag == name)
         ids = np.unique(NF[hh, ff])
