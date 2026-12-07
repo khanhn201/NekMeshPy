@@ -2,10 +2,11 @@
 # Rebuild the MSRE fuel-salt hex mesh (linear, core NZ=64) from the shipped CAD-derived inputs
 # (p1/lattice.pkl, p4/rim_exclude.npy, p4/bore_axes.npy, p4/pipe_axis.npy).  Every output lands next to its
 # script; the finished mesh is finish/msre.{re2,vtu,pkl}, and with its channel boundary layer, order 2,
-# bl/msre_bl.{re2,vtu}.
+# bl/msre_bl.{re2,vtu}; with the graphite as a solid (conjugate), finish/msre_cht.* and bl/msre_cht_bl.*.
 #   ./run.sh             full chain
 #   FROM=bands ./run.sh  start at a stage: section core top topology bottom bands head downcomer L2 untangle
-#                        l2overlap pocket assemble pinch smooth polish overlap revert export bl order2 export_bl
+#                        l2overlap pocket assemble pinch smooth polish overlap revert export cht bl order2 export_bl
+#                        cht_bl cht_order2 cht_export_bl
 #   PAR=0 ./run.sh       everything in sequence (default PAR=1: independent work runs concurrently)
 # Steps run in a memory-capped systemd scope when available (MEM, default 64G per step); NOCAP=1 skips it.
 set -eo pipefail
@@ -60,7 +61,7 @@ fan() {     # fan <name> <dir> <script> <args...> : one process per argument, al
 }
 
 stage section p1 bash -c "python build_section.py && cp section.pkl section_presmooth.pkl && python smooth_bores.py && cp section.pkl section_coarse.pkl && python refine_pyr.py section_coarse.pkl section.pkl"
-bg    core    p1 python upper.py $ORDER $CORE_NZ                         # core -> upper_o2_nz64.pkl
+bg    core    p1 bash -c "python upper.py $ORDER $CORE_NZ && python graphite.py $ORDER $CORE_NZ"   # core, graphite -> upper_o2_nz64.pkl, graphite_o2_nz64.pkl
 bg    top     p5 bash -c "python head_top.py && python skin.py"          # top head -> head_top.pkl
 stage topology  p4 python topo2.py                                       # lattice + lofted rim strip -> topo2.pkl
 [ "$FROM" = bottom ] && go=1
@@ -84,8 +85,13 @@ stage polish    finish bash -c "SJ=0.15 RINGS=2 ROUNDS=10 python greedy_fix.py m
 stage overlap   p4 bash -c "IN=../finish/msre_p2.pkl OUT=../finish/msre_ov HMIN=0 python vskin_ovl_fix.py"
 stage revert    finish python revert_sampled.py msre_sm.pkl msre_ov.pkl msre_fin.pkl  # clean at the solver's order
 stage export    finish bash -c "python export_final.py msre_fin.pkl msre --vtu && python ../p4/re2check.py msre.re2 && python bc_check.py msre.re2 && python qreg.py msre.re2"
+stage cht       finish bash -c "python cht.py msre_wt.pkl msre_fin.pkl ../p1/graphite_o${CORE_O}_nz${CORE_NZ}.pkl msre_cht --vtu && python ../p4/re2check.py msre_cht.re2 && python bc_check.py msre_cht.re2"   # + graphite solid
 # channel boundary layer, order 2 with the nodes on the geometry, curved .re2 (bl/)
 stage bl        bl python dice.py ../finish/msre_fin.pkl msre_bl_lin.pkl          # -> msre_bl_lin.pkl, msre_bl_lin_split.npz
 stage order2    bl python order2.py msre_bl_lin.pkl msre_bl_lin_split.npz msre_bl_o2   # -> msre_bl_o2.pkl
 stage export_bl bl bash -c "python nekview.py msre_bl_o2.pkl && python export_bl.py msre_bl_o2.pkl msre_bl --vtu && python ../p4/re2check.py msre_bl.re2 && python ../finish/bc_check.py msre_bl.re2"
+# the same for the conjugate model (fluid + graphite): layer on the fluid side, interface curved like a wall
+stage cht_bl        bl python dice.py ../finish/msre_cht.pkl msre_cht_bl_lin.pkl
+stage cht_order2    bl python order2.py msre_cht_bl_lin.pkl msre_cht_bl_lin_split.npz msre_cht_bl_o2
+stage cht_export_bl bl bash -c "python nekview.py msre_cht_bl_o2.pkl && python export_bl.py msre_cht_bl_o2.pkl msre_cht_bl --vtu && python ../p4/re2check.py msre_cht_bl.re2 && python ../finish/bc_check.py msre_cht_bl.re2"
 echo "== done ($(date +%H:%M:%S))"

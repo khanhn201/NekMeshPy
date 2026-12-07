@@ -72,6 +72,14 @@ qm, lm = m.quad_mesh, m.quad_mesh.line_mesh
 L = np.asarray(lm.lines); Qc = np.asarray(qm.corners); Ql = np.asarray(qm.quads); Hc = np.asarray(m.corners)
 emid = 0.5 * (X[L[:, 0]] + X[L[:, 1]])
 bq = np.asarray(hexmesh.boundary_face_ids(m))
+if len(m.element_tags):                                             # conjugate: the fluid/solid interface is a surface too
+    sol = m.element_tags.to_dense() == "solid"
+    if sol.any():
+        HF_ = np.asarray(m.hexes); ns_ = np.zeros(len(bq), int); nf_ = np.zeros(len(bq), int)
+        for k in range(6):
+            np.add.at(ns_, HF_[:, k], sol); np.add.at(nf_, HF_[:, k], ~sol)
+        bq = bq | ((ns_ == 1) & (nf_ == 1))
+        print("conjugate: %d fluid/solid interface faces treated as surface" % ((ns_ == 1) & (nf_ == 1)).sum(), flush=True)
 bl = np.zeros(len(L), bool); bl[np.unique(Ql[bq])] = True
 print("diced mesh: %d hexes, %d lines (%d on the boundary), %d faces (%d boundary) (%.0fs)" % (
     len(Hc), len(L), bl.sum(), len(Qc), bq.sum(), time.time() - t0), flush=True)
@@ -79,6 +87,8 @@ print("diced mesh: %d hexes, %d lines (%d on the boundary), %d faces (%d boundar
 # ---- reference: boundary entities of the order-2 parts ----
 parts = [os.path.join(R, "p1", "upper_o%s_nz%s.pkl" % (os.environ.get("CORE_O", "2"), os.environ.get("CORE_NZ", "64"))), os.path.join(R, "p5", "head_top.pkl"), os.path.join(R, "p5", "pocket.pkl"),
          os.path.join(R, "p4", "volute.pkl"), os.path.join(R, "p4", "dc3.pkl")] + sorted(glob.glob(os.path.join(R, "p4", "band_*.pkl")))
+if len(m.element_tags) and "solid" in set(m.element_tags.unique()):                     # conjugate: the graphite's own surfaces too
+    parts.append(os.path.join(R, "p1", "graphite_o%s_nz%s.pkl" % (os.environ.get("CORE_O", "2"), os.environ.get("CORE_NZ", "64"))))
 reA, reB, rev, rfC, rfv = [], [], [], [], []
 for f in parts:
     pm = pickle.load(open(f, "rb"))

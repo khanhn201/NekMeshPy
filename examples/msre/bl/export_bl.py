@@ -1,7 +1,7 @@
-"""usage: export_bl.py mesh.pkl OUT [--vtu] -> OUT.re2 (corners + 'm' edge midpoints) [and OUT.vtu]"""
-import sys, pickle
-from nekmeshpy.io.writer import to_re2, to_vtu
+"""usage: export_bl.py mesh.pkl OUT [--vtu] -> OUT.re2 (corners + 'm' edge midpoints) [and OUT.vtu];
+the conjugate table (finish/bcs.py) when the mesh has a solid region."""
+import os, sys, pickle
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "finish"))
+import bcs
 m = pickle.load(open(sys.argv[1], "rb"))
-to_re2(m, sys.argv[2] + ".re2", bc={"inlet": ("v  ", 1), "outlet": ("O  ", 2), "wall": ("W  ", 3), "channel": ("W  ", 4)})
-if "--vtu" in sys.argv:
-    to_vtu(m, sys.argv[2] + ".vtu")
+bcs.export(m, sys.argv[2], vtu="--vtu" in sys.argv)

@@ -6,7 +6,8 @@ axis = z, z 25.4 to 2708). The STEP is not shipped. The pipeline starts from fou
 CAD-derived `p1/lattice.pkl`, `p4/bore_axes.npy` and `p4/pipe_axis.npy`, and `p4/rim_exclude.npy` (the
 8 lattice quads the bottom rim leaves out, see *Reproducibility*).
 
-Output: `finish/msre.re2`, `finish/msre.vtu` and `finish/msre.pkl` (a linear `HexMesh`).
+Output: `finish/msre.re2`, `finish/msre.vtu` and `finish/msre.pkl` (a linear `HexMesh`), and the
+conjugate heat transfer model with the graphite as a solid region, `finish/msre_cht.{re2,vtu,pkl}`.
 
 No pillows anywhere: the bottom rim is a strip lofted from the lattice onto the wall, and the 48
 lower-head vanes are a skin lofted onto the vane surfaces.
@@ -62,7 +63,7 @@ With `PAR=1` (the default), independent work runs concurrently:
 Each step writes `logs/<stage>.log`.
 
 Stage names (for `FROM`): `section core top topology bottom levels bands head downcomer L2 untangle
-l2overlap pocket assemble pinch smooth polish overlap revert export bl order2 export_bl`.
+l2overlap pocket assemble pinch smooth polish overlap revert export cht bl order2 export_bl`.
 Each stage writes a checkpoint `.pkl` next to its script, and the next stage reads it. Any stage can
 therefore be rerun alone with its script, for example `cd p4 && python inlet2.py`.
 
@@ -131,11 +132,19 @@ is conformal.
   quad is left alone, so the channel zone and everything below are unchanged. The new nodes lie on the
   face planes, so the 45° faces stay exact. 14,104 → 27,480 `gr` quads; 728 stay coarse (the RG strip,
   a few cut edge faces, and the faces in front of the 4 thimble openings).
-- `upper.py ORDER NZ`: lofts the core from z 411.29 with `NZ` layers through the channel zone. The
+- `upper.py ORDER NZ`: lofts the core from z 411.29 with `NZ` layers through the channel zone, split
+  at `Z_G0` (`K_GAP` layers up, z 460.5 by default), the graphite's bottom. The
   side walls of the `chan` quads are tagged `channel` in every core zone (the tall cells keep their channels above 1986); the graphite-to-can gap stays `wall`. It
   then lofts the stringer-top zones (45° chamfers, pyramids, post tips to 2070) between per-node
   height fields: 3, 3 and 2 layers times `U_REF` (pyramid → post top → tall-pyramid base → 2070).
-  `bores.py` builds the 4 thimble and basket bores.
+  `bores.py` builds the 4 thimble and basket bores; their outer ring also changes layers at `Z_G0`.
+- `graphite.py ORDER NZ`: the graphite stringers as a solid region (`element_tags` `"solid"`), lofted
+  from the same section and height fields, so every interface with the fluid is conformal node for
+  node. The `gr`, `hchan` and `post` quads run from `Z_G0` to the pyramid tops (`F1`); the posts and
+  the 44 tall stringers continue to the post tops and the tall pyramid tops (`F2`). The graphite stops
+  `K_GAP` channel layers above the bottom zone, so the bottom lattice keeps its own topology; that face
+  is `graphite_bottom`. About 1.76M hexes at the defaults (27,920 section quads × 62 layers, plus the
+  tops).
 
 ### p3 + p4: bottom lattice zone (bands)
 
@@ -239,6 +248,20 @@ is conformal.
   and writes `.re2` (with `boundaryID`), `.pkl` and `.vtu`. `bc_check.py` checks the `.re2`
   boundary rows (one per open face, none on an interior face, no coincident boundary faces);
   `qreg.py` prints corner quality and edge length per region.
+- `cht.py`: the conjugate model. It welds the graphite to the finished fluid; graphite nodes on a
+  fluid node the finishing moved go with it (matched by node id through `msre_wt.pkl`). Faces:
+
+  | name | velocity | temperature | |
+  |---|---|---|---|
+  | inlet | `v  ` 1 | `t  ` 1 | |
+  | outlet | `O  ` 2 | `O  ` 2 | |
+  | wall | `W  ` 3 | `I  ` 3 | fluid walls, incl. the channel walls in the gap below the graphite |
+  | channel | `W  ` 4 | (`E  `) | fluid/graphite interface on the channel walls |
+  | interface | `W  ` 5 | (`E  `) | every other fluid/graphite interface (pyramid and post tops, RG, bore rings) |
+  | graphite_bottom | -- | `I  ` 4 | the graphite's bottom, insulated |
+
+  The `.re2` lists the fluid first (`nelgv`) and carries a velocity block (fluid elements only) and a
+  temperature block (all elements). `bc_check.py` checks each block over its own elements.
 
 ### bl: channel boundary layer, order 2
 
@@ -256,6 +279,10 @@ is conformal.
   2,500 edges, all lower-head cells by the vanes).
 - `export_bl.py`: the `.re2` with one `'m'` curve record per curved edge (`to_re2`'s default above
   order 1), and the `.vtu`. `nekview.py` samples the mesh Nek builds at N=2 and N=7.
+- `cht_bl`, `cht_order2`, `cht_export_bl`: the same three on the conjugate model, to
+  `bl/msre_cht_bl.{re2,vtu}`. The layer is grown from the fluid side of the `channel` faces only, and
+  the fluid/graphite interface is curved like a wall (its midpoints from the core and graphite parts).
+  7.08M hexes, 5.32M of them fluid.
 
 The layer costs pressure iterations. Measured on the earlier 2.29M mesh: about 440k wall cells are 0.76 mm by ~50 mm (aspect ratio ~65,
 against ~4k cells above 50 before), and nekRS's pressure solve takes about 4x the iterations of the
@@ -270,6 +297,7 @@ The values marked *as run* are what produced the mesh described above.
 | `ORDER` | 2 | order of the core, top head, bands and downcomer blocks; the assembly is linear (`LINEAR=1`) |
 | `L2_ORDER` (vloft) | 1 | order the lower head is built at |
 | `CORE_NZ` | 64 | layers in the core channel zone (dz ≈ 25 mm) |
+| `K_GAP` (upper, graphite) | 2 | channel layers between the bottom zone and the graphite solid (gap ≈ 49 mm) |
 | `U_REF` (upper) | 2 | z-layer factor of the stringer-top zones (3, 3, 2 layers each at 1) |
 | `K_DOME` (head_top) | 12 | layers of the top-head dome |
 | `DZ_COL` (head_top) | 17 | row height (mm) of the outlet column, about the dome's layer thickness |

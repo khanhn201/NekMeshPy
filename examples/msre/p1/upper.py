@@ -16,6 +16,8 @@ NZ = int(sys.argv[2]) if len(sys.argv) > 2 else 64
 Z_TOP = 2070.0
 NZ_EDGE = 2
 U_REF = int(os.environ.get("U_REF", "2"))   # z-layer factor of the stringer-top zones
+K_GAP = int(os.environ.get("K_GAP", "2"))   # channel layers below the graphite solid (graphite.py)
+Z_G0 = Z_CORE0 + K_GAP * (Z_PYR - Z_CORE0) / NZ   # graphite bottom: a flat level of the channel zone
 LAT = pickle.load(open("lattice.pkl", "rb"))
 CELLS = LAT["cells"]
 TALL = {(i, 0) for i in range(-13, 14) if abs(i) >= 3} | {(0, j) for j in range(-13, 14) if abs(j) >= 3}
@@ -142,12 +144,13 @@ if __name__ == "__main__":
     lo_slab = hexmesh.extrude(secs["C"], 20.0, 1, origin=(0, 0, Z_CORE0 - 20.0),
                               element_tags="fluid", first_tag="inlet", last_tag="")
     blocks = [
-              zone(secs["C"], flat(Z_CORE0), F1, NZ, "", ""),
+              zone(secs["C"], flat(Z_CORE0), flat(Z_G0), K_GAP, "", ""),
+              zone(secs["C"], flat(Z_G0), F1, NZ - K_GAP, "", ""),
               zone(secs["U1a"], F1, flat(Z_POST), 3 * U_REF, "wall", "wall"),
               zone(secs["U1b"], flat(Z_POST), F2, 3 * U_REF, "wall", "wall"),
               zone(secs["U2"], F2, flat(Z_TOP), 2 * U_REF, "wall", "outlet")]
     import bores
-    blocks += bores.build(full, lab, cen, F1, NZ)
+    blocks += bores.build(full, lab, cen, F1, NZ - K_GAP, Z_G0)
     print("zones built %.1fs" % (time.time() - t0), [len(b.hexes) for b in blocks])
     mesh = hexmesh.merge(blocks, clear_seam_tags=True)
     print("merged %d hexes %.1fs" % (len(mesh.hexes), time.time() - t0))
