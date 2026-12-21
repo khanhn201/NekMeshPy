@@ -28,6 +28,7 @@ bf = np.where(np.asarray(hexmesh.boundary_face_ids(core)))[0]
 cp = np.asarray(qm.points)[np.asarray(qm.corners)[bf]]
 side = (np.abs(np.hypot(cp[..., 0], cp[..., 1]) - RC) < 1e-4).all(1)
 pts = cp[side].reshape(-1, 3)
+pts = pts[pts[:, 2] >= 2014.0 - 1e-6]               # the interface planes only (the core below may carry other theta nodes)
 THETA = np.unique(np.round(np.arctan2(pts[:, 1], pts[:, 0]), 12))
 ZL = np.unique(np.round(pts[:, 2], 6))
 ZU = ZL[ZL >= 2014.0]                             # core levels on the interface (can top -> cap)

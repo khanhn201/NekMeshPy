@@ -30,7 +30,7 @@ H_RIM = 9.0                                            # inner volume's rim heig
 K_DOME = int(os.environ.get("K_DOME", "12"))
 R_SEL = 118.0
 R_PULL = 120.0                                         # outline pulled to this radius
-LAM = 0.3                                              # outline radius: keep 30% of its jag
+LAM = float(os.environ.get("LAM", "0.3"))                                             # outline radius: keep 30% of its jag
 SW = 42.0                                              # half side of the branch duct
 DZ_COL = float(os.environ.get("DZ_COL", "17.0"))
 DX_DUCT = 20.0
@@ -141,6 +141,8 @@ def column_mask():
                 m[i] = True; ch += 1
         if not ch:
             break
+    for c_, rt_ in THIM:                                # every quad around a tube hole is column, never dome
+        m |= np.hypot(*(cen - np.array(c_)).T) < rt_ + 12.0
     return m
 
 
@@ -204,7 +206,25 @@ def top_shift():
         return np.c_[rn * np.cos(an) - x, rn * np.sin(an) - y]
     X = P2 + f(np.c_[P2, np.zeros(len(P2))])
     print("top shift: outline %d nodes, r %.1f..%.1f -> %.1f..%.1f, min corner sj %.3f (was %.3f)" % (len(loop), r0.min(), r0.max(), r1.min(), r1.max(), corner_sj(X, C2).min(), corner_sj(P2, C2).min()), flush=True)
-    return f
+    if corner_sj(X, C2).min() > 0.02:
+        return f
+    from nekmeshpy.quadmesh.smoother import constrain as cn, smooth          # untangle the band: toolkit smoother,
+    from scipy.interpolate import LinearNDInterpolator                      # outline / unmoved nodes / far field frozen
+    moved = np.linalg.norm(X - P2, axis=1) > 1e-9
+    band = np.zeros(len(P2), bool); band[np.unique(C2[moved[C2].any(1)])] = True
+    loop_pts = np.asarray(col2.points)[loop][:, :2]
+    _, on_loop = cKDTree(P2).query(loop_pts)
+    free = band.copy(); free[on_loop] = False; free[np.hypot(*P2.T) < 104.0] = False
+    qm = QuadMesh.from_corners(np.c_[X, np.zeros(len(X))], C2)
+    res = cn.resolve(qm, [cn.Frozen(np.flatnonzero(~free))], boundary="frozen")
+    out, _ = smooth.run_schedule(qm, res, smooth.untangle_schedule() + smooth.user_schedule(outer=8), normals=np.tile([0.0, 0.0, 1.0], (len(C2), 1)))
+    X2 = np.asarray(out.points)[:, :2]
+    print("top shift smoothed: %d free nodes, min corner sj %.3f, inverted %d" % (free.sum(), corner_sj(X2, C2).min(), (corner_sj(X2, C2) <= 0).sum()), flush=True)
+    LI = LinearNDInterpolator(P2, X2 - X, fill_value=0.0)
+
+    def f2(P):
+        return f(P) + np.nan_to_num(LI(P[:, :2]))
+    return f2
 
 
 def straighten_bad(qm, thr=0.02, rounds=6):
@@ -282,8 +302,8 @@ if __name__ == "__main__":
     ZB0, ZT0 = ZF - D0, ZT
     Zs_inv = lambda z: z
     yg = RP * np.sin(tt)
-    pe = [j for j in range(len(loop)) if np.cos(0.5 * (tt[j] + tt[(j + 1) % len(loop)])) > 0
-          and abs(RP * np.sin(0.5 * (tt[j] + tt[(j + 1) % len(loop)]))) < SW]
+    tmid = tt + 0.5 * ((np.roll(tt, -1) - tt + np.pi) % (2 * np.pi) - np.pi)   # edge midpoint angle, across the loop's 2*pi seam too
+    pe = [j for j in range(len(loop)) if np.cos(tmid[j]) > 0 and abs(RP * np.sin(tmid[j])) < SW]
     n_w = max(4, len(pe))
     w0, w1 = Zs_inv(ZB - SW), Zs_inv(ZB + SW)
     rows = list(np.linspace(ZB0, w0, max(2, int(round((w0 - ZB0) / DZ_COL))) + 1))
