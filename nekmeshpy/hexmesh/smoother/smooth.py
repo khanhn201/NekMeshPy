@@ -69,7 +69,7 @@ from .constrain import (
     vertex_length,
 )
 
-__all__ = ["KAPPA", "EPS", "DELTA", "CornerMetrics", "corner_vectors", "corner_metrics", "objective",
+__all__ = ["KAPPA", "EPS", "DELTA", "CornerMetrics", "corner_vectors", "lattice_vectors", "corner_metrics", "objective",
            "gradient", "with_points", "Quality", "quality", "failing_elements", "StageLog", "laplace",
            "optimize", "Method", "register_method", "methods", "run_schedule", "user_schedule",
            "untangle_schedule", "suggest_schedule", "ShapeStats", "shape_stats", "hex_neighbours",
@@ -94,6 +94,37 @@ def corner_vectors(points: PointArray, hexes: IntArray) -> tuple[PointArray, Poi
     return X[:, :, 1] - o, X[:, :, 2] - o, X[:, :, 3] - o
 
 
+def _lattice_weights(n: int) -> FloatArray:
+    """``(S, 3, 8)``: the ``u``, ``v``, ``w`` derivatives of the 8 trilinear shape functions (Nek corner order) at
+    the ``n**3`` GLL lattice points of the unit cube.  At a corner the three tangents are exactly the corner's
+    edge vectors ``(a, b, c)``, so ``n = 2`` reads the corner metric again."""
+    from ...core.fields import gll_nodes
+    g = gll_nodes(n - 1)
+    bits = np.stack([_RS > 0, _SS > 0, _TS > 0], axis=1)                       # (8, 3)
+    U = np.array([(u, v, w) for w in g for v in g for u in g])                  # (S, 3)
+    f = np.where(bits[None], U[:, None, :], 1.0 - U[:, None, :])               # (S, 8, 3)
+    df = np.where(bits, 1.0, -1.0)                                              # (8, 3)
+    W = np.empty((len(U), 3, 8))
+    for k in range(3):
+        o = [j for j in range(3) if j != k]
+        W[:, k] = df[None, :, k] * f[:, :, o[0]] * f[:, :, o[1]]
+    return W
+
+
+def lattice_vectors(points: PointArray, hexes: IntArray, n: int) -> tuple[PointArray, PointArray, PointArray]:
+    """``(a, b, c)``, each ``(E, n**3, 3)``: the trilinear map's three tangents at the ``n**3`` GLL lattice points of
+    every hex -- :func:`corner_vectors` read *inside* the element too.  The corner metric cannot see a hex that is
+    fine at its 8 corners and nearly folded between them (a twisted face); this reading can."""
+    W = _lattice_weights(n)
+    X = np.asarray(points, float)[np.asarray(hexes, dtype=np.int64)]
+    T = np.einsum("skc,ecd->eskd", W, X)
+    return T[:, :, 0], T[:, :, 1], T[:, :, 2]
+
+
+def _frames(points: PointArray, hexes: IntArray, samples: int) -> tuple[PointArray, PointArray, PointArray]:
+    return corner_vectors(points, hexes) if samples < 2 else lattice_vectors(points, hexes, samples)
+
+
 def corner_metrics(points: PointArray, hexes: IntArray, *, delta: float = 0.0) -> CornerMetrics:
     """``phi`` and the signed scaled Jacobian at every corner of every hex.  ``delta > 0`` returns
     the barrier-free ``phi_d = K c / s_d^2`` the optimizer descends on; the default is the exact
@@ -102,19 +133,28 @@ def corner_metrics(points: PointArray, hexes: IntArray, *, delta: float = 0.0) -
 
 
 def objective(points: PointArray, hexes: IntArray, *, kappa: float = KAPPA, eps: float = EPS,
-              delta: float = 0.0, weights: FloatArray | None = None) -> float:
+              delta: float = 0.0, weights: FloatArray | None = None, samples: int = 0) -> float:
     """``F = sum_e (1/8) sum_c [ w_e (phi - 1) + kappa max(0, eps - s) ]`` -- ``0`` only for an
     all-cube, all-positive mesh.  ``weights`` ``(E,)`` scale the *shape* term per hex (default 1;
     ``0`` makes a hex's shape irrelevant while the inversion penalty still protects it).  Divide
-    by the hex count for the mean the report shows."""
-    m = corner_metrics(points, hexes, delta=delta)
-    return metric.objective_value(m, 3, kappa=kappa, eps=eps, weights=weights)
+    by the hex count for the mean the report shows.  ``samples >= 2`` reads every term at the ``samples**3``
+    lattice points of :func:`lattice_vectors` instead of the corners (still a mean per hex)."""
+    m = metric.corner_metrics(_frames(points, hexes, samples), delta=delta)
+    scale = 1.0 if samples < 2 else 8.0 / samples ** 3
+    return scale * metric.objective_value(m, 3, kappa=kappa, eps=eps, weights=weights)
 
 
 def gradient(points: PointArray, hexes: IntArray, *, kappa: float = KAPPA, eps: float = EPS,
-             delta: float = 0.0, weights: FloatArray | None = None) -> PointArray:
+             delta: float = 0.0, weights: FloatArray | None = None, samples: int = 0) -> PointArray:
     """Analytic ``dF/dx`` ``(P, 3)`` (the maths is in :mod:`nekmeshpy.core.smoother.metric`).  A corner's
-    vertex receives ``-(da + db + dc)`` and the three edge ends ``da``, ``db``, ``dc``."""
+    vertex receives ``-(da + db + dc)`` and the three edge ends ``da``, ``db``, ``dc``; with ``samples >= 2`` each
+    lattice tangent's gradient goes back to the 8 corners through the shape-function derivatives."""
+    if samples >= 2:
+        a, b, c = lattice_vectors(points, hexes, samples)
+        gs = metric.corner_gradient((a, b, c), kappa=kappa, eps=eps, delta=delta, weights=weights)
+        G = np.stack(gs, axis=2) * (8.0 / samples ** 3)                         # (E, S, 3, 3)
+        dX = np.einsum("skc,eskd->ecd", _lattice_weights(samples), G)
+        return metric.scatter(np.asarray(points).shape[0], np.asarray(hexes, dtype=np.int64), dX)
     a, b, c = corner_vectors(points, hexes)
     gs = metric.corner_gradient((a, b, c), kappa=kappa, eps=eps, delta=delta, weights=weights)
     H = np.asarray(hexes, dtype=np.int64)
@@ -290,16 +330,17 @@ def laplace(mesh: HexMesh, resolved: Resolved, *, passes: int = 3, w: float = 0.
 
 
 def _eval(P: PointArray, hexes: IntArray, kappa: float, eps: float, delta: float,
-          weights: FloatArray | None) -> tuple[float, int]:
-    """``(F, n_inverted)`` over the given hexes in one pass over the corner metrics."""
-    m = corner_metrics(P, hexes, delta=delta)
-    return metric.evaluate(m, 3, kappa=kappa, eps=eps, weights=weights)
+          weights: FloatArray | None, samples: int = 0) -> tuple[float, int]:
+    """``(F, n_inverted)`` over the given hexes in one pass over the corner (or lattice) metrics."""
+    m = metric.corner_metrics(_frames(P, hexes, samples), delta=delta)
+    f, n = metric.evaluate(m, 3, kappa=kappa, eps=eps, weights=weights)
+    return (f if samples < 2 else f * 8.0 / samples ** 3), n
 
 
 def optimize(mesh: HexMesh, resolved: Resolved, *, iters: int = 20, elements: BoolArray | None = None,
              alpha_max: float = 1.0, restart: str = "halve", kappa: float = KAPPA, eps: float = EPS,
              delta: float = DELTA, tol_step: float = 1e-4, tol_rel: float = 1e-6,
-             weights: FloatArray | None = None) -> tuple[HexMesh, StageLog]:
+             weights: FloatArray | None = None, samples: int = 0) -> tuple[HexMesh, StageLog]:
     """Shape optimizer: nonlinear conjugate gradient on :func:`objective` (Fletcher-Reeves), with
     the mesh's constraints enforced **every step** -- the quad optimizer on the hex metric.
 
@@ -317,7 +358,9 @@ def optimize(mesh: HexMesh, resolved: Resolved, *, iters: int = 20, elements: Bo
     ``tol_rel``, or a mean excess below ``1e-10``.  ``restart="halve"`` halves ``beta`` on every
     second iteration, ``"none"`` is plain Fletcher-Reeves.  ``elements`` restricts the work to the
     vertices of those hexes and the hexes touching them.  ``weights`` ``(E,)`` scale each hex's
-    shape term.  Returns a **new** mesh and the :class:`StageLog`.  Linear meshes only."""
+    shape term.  ``samples >= 2`` optimises the metric on the ``samples**3`` GLL lattice inside each hex
+    (:func:`lattice_vectors`) instead of its corners -- the reading that sees a twisted face -- and a trial that
+    inverts any lattice point is refused.  Returns a **new** mesh and the :class:`StageLog`.  Linear meshes only."""
     if iters < 1:
         raise ValueError("optimize: iters must be >= 1, got %r" % (iters,))
     if restart not in ("halve", "none"):
@@ -342,8 +385,8 @@ def optimize(mesh: HexMesh, resolved: Resolved, *, iters: int = 20, elements: Bo
     ell = vertex_length(P0, hexes)[:, None]
     P = snap(P0, resolved, 1.0) if sel is None else P0.copy()
     res = descent.minimize(
-        P, evaluate=lambda Q: _eval(Q, hs, kappa, eps, delta, ws),
-        gradient=lambda X: gradient(X, hs, kappa=kappa, eps=eps, delta=delta, weights=ws),
+        P, evaluate=lambda Q: _eval(Q, hs, kappa, eps, delta, ws, samples),
+        gradient=lambda X: gradient(X, hs, kappa=kappa, eps=eps, delta=delta, weights=ws, samples=samples),
         project=lambda d, X: constrain_direction(d, X, resolved), snap=lambda X: snap(X, resolved, 1.0),
         summary=lambda X: _quality.history_row(quality(X, hexes, kappa=kappa, eps=eps)),
         ell=ell, movable=movable, tangent=resolved.kind == TANGENT, n_used=max(int(use.sum()), 1),
@@ -351,7 +394,10 @@ def optimize(mesh: HexMesh, resolved: Resolved, *, iters: int = 20, elements: Bo
     P, stopped, reason, done, history = res.P, res.stopped, res.reason, res.done, res.history
     P = snap(P, resolved, 1.0)
     after = quality(P, hexes, kappa=kappa, eps=eps)
-    if after.n_inverted > before.n_inverted:
+    worse = after.n_inverted > before.n_inverted
+    if samples >= 2:
+        worse |= _eval(P, hs, kappa, eps, 0.0, None, samples)[1] > _eval(P0, hs, kappa, eps, 0.0, None, samples)[1]
+    if worse:
         return mesh, StageLog(method, iters, 0, "rolled_back",
                               "ended with %d inverted hexes vs %d at the start; stage refused"
                               % (after.n_inverted, before.n_inverted), before, before, ())
