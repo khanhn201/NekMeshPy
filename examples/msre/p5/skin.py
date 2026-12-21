@@ -34,7 +34,7 @@ outl = np.array([[key2(p) in TH for p in f] for f in cp])
 cls = np.full(len(FC), "dome", dtype=object)
 th_hit = np.zeros(len(FC), bool)
 for c, rr in THIM:
-    th_hit |= (np.abs(np.hypot(cp[..., 0] - c[0], cp[..., 1] - c[1]) - rr) < 1e-6).all(1)
+    th_hit |= (np.abs(np.hypot(cp[..., 0] - c[0], cp[..., 1] - c[1]) - rr) < float(os.environ.get("THTOL", "0.05"))).all(1)   # top-plane pinch/merge nodes sit a few um off
 cls[(np.abs(r_ - RC) < 1e-6).all(1)] = "rim"
 cls[outl.all(1) & (cp[..., 2] > ZB0 + 1e-6).any(1)] = "pipe"
 cls[(cp[..., 2] > 2400).all(1) & (cp[..., 0] > 130).any(1)] = "duct"
