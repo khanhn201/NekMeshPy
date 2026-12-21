@@ -725,7 +725,7 @@ def _native_to_lex(mfem: Any, fes: Any, order: int, dim: int) -> IntArray:
     idx = np.abs(ref[:, :, None] - g[None, None, :]).argmin(axis=2)
     if float(np.abs(ref - g[idx]).max()) > 1e-12:
         raise RuntimeError("tmop: MFEM's H1 nodes of order %d are not the Gauss-Lobatto lattice" % order)
-    lex = sum(idx[:, a] * (order + 1) ** a for a in range(dim))
+    lex: IntArray = np.asarray(sum(idx[:, a] * (order + 1) ** a for a in range(dim)), dtype=np.int64)
     dm: IntArray = np.empty(len(lex), dtype=np.int64)
     dm[lex] = np.arange(len(lex))
     return dm
