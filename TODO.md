@@ -18,4 +18,5 @@ Local, immediate simple tasks that can be done right away
 - [ ] 27) loft: option to propagate side tag and/or propagate element tag
 - [ ] 28) Move periodiccondition out of hex class
 - [ ] 29) region(mesh, tag)
-
+- [ ] 30) more mesh quality
+    - Jump ratio
