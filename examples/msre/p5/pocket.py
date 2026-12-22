@@ -15,7 +15,7 @@ from nekmeshpy.core.fields import gll_nodes
 ORDER = int(os.environ.get("ORDER", "2"))
 G = gll_nodes(ORDER)
 RC, R_CAN, R_VW = 704.85, 711.2, 735.42265387044
-Z_FLOOR, Z0 = 1947.74, 2070.0
+Z_FLOOR, Z0 = 1947.74, float(os.environ.get("Z_CAP", "2070.0"))
 CK, RK = np.array([646.556, 2019.62]), 88.867
 NRP = int(os.environ.get("NRP", "2"))            # radial elements across the annulus
 DZ = float(os.environ.get("POCKET_DZ", "14"))

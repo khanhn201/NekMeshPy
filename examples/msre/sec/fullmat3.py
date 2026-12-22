@@ -208,6 +208,7 @@ GAP_FLUID = {"C": 5, "D": 2, "E": 2, "U1a": 5, "U1b": 5, "U2": 5}  # bands whose
 GAP_SOLID = {"A", "F0", "H", "I", "J", "KN", "core_lo", "core", "hi"}  # bands whose rim gap is shut; B, F3-F1 (support lugs) keep their walls
 isreg = np.array([own[k] == 0 and LAB[k][0] != "gap" and qface(LAB[k]) not in RIMF for k in range(len(Q))])
 CW = pickle.load(open("cenwalls.pkl", "rb")); CFAM = set(map(tuple, CW["FAM"])); CEN = {int(i): c for c, i in F["cen_nodes"].items()}
+RIMNEW = pickle.load(open("rimmat_new.pkl", "rb"))["MAT"] if os.path.exists("rimmat_new.pkl") else None
 RW = pickle.load(open("rimwalls.pkl", "rb")); RIM2 = {int(i): c for c, i in F["rim2_nodes"].items()}
 NRIM = int((own == 0).sum()); NCEN = int((own == 1).sum())
 RINGQ = {}
@@ -229,6 +230,7 @@ for b, z, la_, lb_ in BANDS:
         fixed[k] = CENTRE_LABELS.get((LAB[k][0], qface(LAB[k])), {}).get(b, 1 if reg_rule(LAB[k], b, k) else 0)
     for k in patch: fixed[k] = 0                                 # post tabs (cenpost): solid in F2
     if b in ("core_lo", "core", "hi"): fixed[own == 2] = 0           # user: no channel in the new rim through the core zone (channels end at the rim)
+    if RIMNEW is not None: fixed[own == 2] = RIMNEW[b]               # the clean rim: every quad labelled from the rim table (rimmat_new.pkl)
     eu, ew, ewall, etog, eqa, eqb = [], [], [], [], [], []
     for qa, qb, kind, kc, u, w in EDG:
         tog = 1

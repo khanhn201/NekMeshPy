@@ -303,6 +303,19 @@ def targets(r: Resolved) -> list[tuple[int, Sequence[Union[Surface, Curve]]]]:
     return [(ON_SURFACE, r.surfaces), (ON_CURVE, r.curves)]
 
 
+def target_groups(r: Resolved, kind: int) -> list[tuple[int, IntArray]]:
+    """``(target, vertex ids)`` for every target of ``kind`` that claims a vertex, ids ascending.
+    One sort for all targets: a full-length mask per target is ``O(vertices * targets)``."""
+    ids = np.flatnonzero(r.kind == kind)
+    if ids.size == 0:
+        return []
+    t = r.target[ids]
+    order = np.argsort(t, kind="stable")
+    ids, t = ids[order], t[order]
+    cut: IntArray = np.flatnonzero(np.diff(t)) + 1
+    return [(int(g[0]), grp) for g, grp in zip(np.split(t, cut), np.split(ids, cut))]
+
+
 def snap(points: PointArray, r: Resolved, weight: float = 1.0) -> PointArray:
     """``points`` with every constrained vertex moved ``weight`` of the way to its target
     (``1`` = onto it) and every frozen vertex put back at its anchor.  A new array."""
@@ -316,15 +329,14 @@ def snap(points: PointArray, r: Resolved, weight: float = 1.0) -> PointArray:
             np.bincount(g, minlength=int(r.tie.max()) + 1), 1)
         X[tied] = r.anchor[tied] + mean[g][:, None] * r.tie_dir[tied]
     for k, objs in targets(r):
-        for t, obj in enumerate(objs):
-            m = (r.kind == k) & (r.target == t)
-            if m.any():
-                Y = obj.project(X[m])
-                if not np.isfinite(Y).all():
-                    raise ValueError("target %r returned non-finite coordinates for %d of %d vertices; "
-                                     "refusing to continue with a corrupted mesh"
-                                     % (obj.name, int((~np.isfinite(Y).all(axis=1)).sum()), len(Y)))
-                X[m] += weight * (Y - X[m])
+        for t, m in target_groups(r, k):
+            obj = objs[t]
+            Y = obj.project(X[m])
+            if not np.isfinite(Y).all():
+                raise ValueError("target %r returned non-finite coordinates for %d of %d vertices; "
+                                 "refusing to continue with a corrupted mesh"
+                                 % (obj.name, int((~np.isfinite(Y).all(axis=1)).sum()), len(Y)))
+            X[m] += weight * (Y - X[m])
     return X
 
 
@@ -333,16 +345,14 @@ def constrain_direction(d: PointArray, points: PointArray, r: Resolved) -> Point
     target's own normal/tangent at each vertex's foot point.  A new array."""
     out = np.asarray(d, float).copy()
     out[r.kind == FROZEN] = 0.0
-    for t, s in enumerate(r.surfaces):
-        m = (r.kind == ON_SURFACE) & (r.target == t)
-        if m.any():
-            nrm = s.normal(s.project(points[m]))
-            out[m] -= np.einsum("ij,ij->i", out[m], nrm)[:, None] * nrm
-    for t, c in enumerate(r.curves):
-        m = (r.kind == ON_CURVE) & (r.target == t)
-        if m.any():
-            tan = c.tangent(c.project(points[m]))
-            out[m] = np.einsum("ij,ij->i", out[m], tan)[:, None] * tan
+    for t, m in target_groups(r, ON_SURFACE):
+        s = r.surfaces[t]
+        nrm = s.normal(s.project(points[m]))
+        out[m] -= np.einsum("ij,ij->i", out[m], nrm)[:, None] * nrm
+    for t, m in target_groups(r, ON_CURVE):
+        c = r.curves[t]
+        tan = c.tangent(c.project(points[m]))
+        out[m] = np.einsum("ij,ij->i", out[m], tan)[:, None] * tan
     tg = (r.kind == TANGENT) & (r.nbr[:, 0] >= 0)
     if tg.any():                                 # boundary vertex: along the circle through it and its neighbours
         tan = circle_tangent(points[r.nbr[tg, 0]], points[tg], points[r.nbr[tg, 1]])
@@ -408,10 +418,8 @@ def on_target_report(points: PointArray, corners: IntArray, r: Resolved, *,
     ell = vertex_length(points, corners)
     dist = np.zeros(points.shape[0])
     for k, objs in targets(r):
-        for t, obj in enumerate(objs):
-            m = (r.kind == k) & (r.target == t)
-            if m.any():
-                dist[m] = np.linalg.norm(obj.project(points[m]) - points[m], axis=1)
+        for t, m in target_groups(r, k):
+            dist[m] = np.linalg.norm(objs[t].project(points[m]) - points[m], axis=1)
     tied = (r.kind == TIED) & (r.tie >= 0)
     if tied.any():                               # a tied vertex must stay on anchor + s * direction
         off = points[tied] - r.anchor[tied]

@@ -26,6 +26,15 @@ from nekmeshpy.quadmesh.quadmesh import QuadMesh
 from nekmeshpy.quadmesh.smoother import constrain as qcn, smooth as qsm
 REG = pickle.load(open("fullmat3.pkl", "rb"))["REG"]
 F = pickle.load(open("fullsec2.pkl", "rb")); Q = np.asarray(F["Q"]); own = F["own"]; XL = F["X"]; NV = len(XL[0])
+_ie = collections.defaultdict(set)                    # tiling | rim interface: edges with an own-2 quad on one side and another on the other
+for _k, _q in enumerate(Q):
+    for _a in range(4): _ie[frozenset((_q[_a], _q[(_a + 1) % 4]))].add(int(np.asarray(own)[_k] == 2))
+RIMB = np.zeros(NV, bool); RIMBN = collections.defaultdict(list)
+for _e, _o in _ie.items():
+    if _o == {0, 1}:
+        _u, _w = tuple(_e); RIMB[_u] = RIMB[_w] = True; RIMBN[_u].append(_w); RIMBN[_w].append(_u)
+IF_DMAX = float(__import__("os").environ.get("IF_DMAX", 5.0))
+RIMA = np.zeros(NV, bool); RIMA[np.unique(Q[np.asarray(own) == 2])] = True; RIMV = RIMA.copy(); RIMV[np.unique(Q[np.asarray(own) != 2])] = False   # rim nodes / rim-interior nodes
 LAB = list(F["LAB"]) if "LAB" in F else list(F["LABr"]) + [("cen",)] * int(own.sum())
 src = open("cup3d.py").read()
 exec(src[src.index("def chords"):src.index("def enclosed")])
@@ -91,7 +100,8 @@ def unpillowed_xy(xy, Qs, Ls, hold, line_y=None):
     if patch:
         patch = sorted(patch); Qp = rp[Qs[patch]]; used = np.unique(Qp); loc = -np.ones(NV, int); loc[used] = np.arange(len(used))
         em_ = collections.Counter(frozenset(e) for q in Qp for e in zip(q, np.roll(q, -1)))
-        fz = sorted({loc[v] for e, c in em_.items() if c == 1 for v in e} | {loc[v] for v in used if v in hold})
+        fz = {loc[v] for e, c in em_.items() if c == 1 for v in e} | {loc[v] for v in used if v in hold or RIMV[v]}   # the rim has no pillows: its nodes never move
+        fz = sorted(fz)
         qm = QuadMesh.from_corners(np.c_[xy[used], np.zeros(len(used))], loc[Qp])
         cons = [qcn.Frozen(np.array(fz))]; rows = collections.defaultdict(list); fzs = set(fz)
         for v in used:
@@ -100,7 +110,18 @@ def unpillowed_xy(xy, Qs, Ls, hold, line_y=None):
             cons.append(qcn.OnCurve(np.array(ids, dtype=np.int64), qcn.line(np.array([0.0, y, 0.0]), np.array([1.0, 0.0, 0.0])), slide=True))
         res = qcn.resolve(qm, cons, boundary="frozen")
         out, _ = qsm.run_schedule(qm, res, qsm.untangle_schedule() + qsm.user_schedule(outer=8), normals=np.tile([0.0, 0.0, 1.0], (len(Qp), 1)))
-        xy[used] = np.asarray(out.points)[:, :2]
+        x1 = np.asarray(out.points)[:, :2]
+        ib = np.array([loc[v] for v in used if RIMB[v] and loc[v] not in fzs], dtype=np.int64)
+        if len(ib):                                   # tiling | rim interface nodes: at most IF_DMAX from where they were, then the rest re-smoothed
+            dv = x1[ib] - xy[used][ib]; ln = np.hypot(*dv.T); sc = np.minimum(1.0, IF_DMAX / np.maximum(ln, 1e-30))
+            x1[ib] = xy[used][ib] + dv * sc[:, None]
+            if (ln > IF_DMAX).any():
+                qm2 = QuadMesh.from_corners(np.c_[x1, np.zeros(len(used))], loc[Qp]); fz2 = np.array(sorted(set(fz) | set(ib.tolist())), dtype=np.int64)
+                cons2 = [qcn.Frozen(fz2)] + cons[1:]
+                res2 = qcn.resolve(qm2, cons2, boundary="frozen")
+                out2, _ = qsm.run_schedule(qm2, res2, qsm.untangle_schedule() + qsm.user_schedule(outer=8), normals=np.tile([0.0, 0.0, 1.0], (len(Qp), 1)))
+                x1 = np.asarray(out2.points)[:, :2]
+        xy[used] = x1
     for L in Ls: xy[[i for _, i in L["pairs"]]] = xy[[o for o, _ in L["pairs"]]]
     return xy, nfix
 

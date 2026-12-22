@@ -22,7 +22,7 @@ D = pickle.load(open(sys.argv[1], "rb")); m, layer, part = D["mesh"], D["layer"]
 X = np.asarray(m.points, float); H = np.asarray(m.corners).copy(); E = len(H)
 tags = m.element_tags.to_dense(); fluid = tags == "fluid"
 fdense = m.face_tags.to_dense()
-GRP = {"U1a": 1, "U1b": 1, "U2": 1, "core": 1, "core_lo": 2, "A": 3, "B": 4, "C": 1, "D": 1, "E": 2,
+GRP = {"U1a": 1, "U1b": 1, "U2": 1, "U3c": 1, "core": 1, "core_lo": 2, "A": 3, "B": 4, "C": 1, "D": 1, "E": 2,
        "F3": 3, "F2": 3, "F1": 3, "F0": 3}           # a new group at every plane where the walls above and below face apart:
                                                      # core|core_lo, core_lo|A, A|B, B|C, D|E, E|F3, F0|H (one copy per band side)
 Z_CORE_LO = (411.29, 434.4)                          # the stack's core_lo planes: those layers are named "core" in build3d
@@ -50,7 +50,7 @@ if os.environ.get("NO_BL_RIM", "1") == "1":
     else: RIMQ[_k[[l[0] in ("gap", "rcell") or (l[0] == "junc" and isinstance(l[1], tuple) and l[1][0] == "T") for l in _F["LABr"]]]] = True
     _qid = np.asarray(pickle.load(open(os.path.join(os.path.dirname(os.path.abspath(sys.argv[1])), "stack_raw.pkl"), "rb"))["qid"])
     assert (np.asarray(part[:len(_qid)]) == "stack").all() and (np.asarray(part) == "stack").sum() == len(_qid)
-    rimhex = np.zeros(E, bool); rimhex[:len(_qid)] = RIMQ[_qid]
+    rimhex = np.zeros(E, bool); rimhex[:len(_qid)] = RIMQ[_qid] & (np.asarray(layer[:len(_qid)]) != "L2c")   # the plenum cups under the floor stay lower head
     cls[rimhex & fluid] = NOPIL
     print("rim (gap / rim cells / terminal junctions): %d fluid hexes, no boundary layer" % (rimhex & fluid).sum(), flush=True)
 PILG = lambda c: (c >= 1) & (c <= 4)                                   # the pillowed groups

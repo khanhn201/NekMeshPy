@@ -22,6 +22,10 @@ N_CORE = int(os.environ.get("N_CORE", "27")); K_CAP = int(os.environ.get("K_CAP"
 U_REF = int(os.environ.get("U_REF", "1")); UNPIL = int(os.environ.get("UNPIL", "1"))
 Z_TOP, R_W, R2, RC, R_CAN, R_VES = 2070.0, 692.15, 701.675, 704.85, 711.2, 738.4990768478899
 R_MIDA = 0.5 * (R_CAN + R_VES)
+import importlib.util as _ilu
+_sp = _ilu.spec_from_file_location("l2head", os.path.join(HERE, "l2", "head.py")); HDL = _ilu.module_from_spec(_sp); _sp.loader.exec_module(HDL)
+KN_CUPS = int(os.environ.get("KN_CUPS", "1"))                        # shed the KN pillows in the plenum under the floor
+Z_CAP = float(os.environ.get("Z_CAP", "2070.0"))                     # top of the stack: above Z_TOP the U2 pillows are shed
 
 LAT = pickle.load(open(os.path.join(MSRE, "p1", "lattice.pkl"), "rb"))
 CELLS = dict(LAT["cells"])
@@ -75,7 +79,7 @@ KEEP = {"core_lo", "core", "hi", "U1a", "U1b", "U2"}
 
 
 NSAD = [0]
-BLG = {"A": 3, "B": 4, "C": 1, "D": 1, "E": 2, "F3": 3, "F2": 3, "F1": 3, "F0": 3, "H": 4, "I": 4, "J": 4, "KN": 4,
+BLG = {"A": 3, "B": 4, "C": 1, "D": 1, "E": 2, "F3": 3, "F2": 3, "F1": 3, "F0": 3, "H": 4, "I": 4, "J": 4, "KN": 4, "L2c": 4, "U3c": 1,
        "core_lo": 2, "core": 1, "hi": 1, "U1a": 1, "U1b": 1, "U2": 1}     # bl_pillow's GRP: a new group at every saddle plane
 R_NOBL = 674.0
 NOBLQ = np.asarray(F["NOBL"], bool) if "NOBL" in F else None          # the no-BL rim quads (rim3h rimnobl.py), else the radius
@@ -305,8 +309,27 @@ LEVNAME = {"A": ("AB", "top"), "B": ("BC", "AB"), "C": ("CD", "BC"), "D": ("DE",
            "F2": ("F2F1", "F3F2"), "F1": ("F1F0", "F2F1"), "F0": ("F0H", "F1F0"), "H": ("HI", "F0H"), "I": ("IJ", "HI"),
            "J": ("JK", "IJ"), "KN": ("KN", "JK")}
 NB_ = {"B": 2, "KN": 2}
-LAYERS, PL = [], [((13, 13, 0.0), gz(np.hypot(*XL[13].T)), True)]   # layer j sits between planes j and j + 1; xy = (level a, level b, f)
+_BL = pickle.load(open(os.path.join(R3, "bandcup.pkl"), "rb"))["loops"] if UNPIL else []
+KN_ST = sorted({int(L_["stage"]) for L_ in _BL if "KN" in L_["bands"]}) if KN_CUPS else []
+U2_ST = sorted({int(L_["stage"]) for L_ in _BL if "U2" in L_["bands"]}) if Z_CAP > Z_TOP else []
+NU3C = len(U2_ST) + 1 if Z_CAP > Z_TOP else 0          # above Z_TOP: a plain layer, then one cup per stage of the U2 loops
+REG["U3c"] = np.where(REG["U2"] < 0, -1, 1)              # the plenum: fluid, the tube disks still open
+NL2C = len(KN_ST) + 1 if KN_ST else 0                   # a plain layer under the floor, then one cup per stage of the KN loops
+REG["L2c"] = np.ones(len(Q), int)
+def zcup(r, g): return HDL.s2(r) if g == 1.0 else HDL.s2_floor(r) - g * HDL.cup_depth(r)
+_r13 = np.hypot(*XL[13].T)
+if NL2C:                                                  # layer depth ~ how far its loops collapse (a cup rises ~ its collapse)
+    _XSb = pickle.load(open(os.path.join(R3, "bandcup.pkl"), "rb"))["XS"]; _cd = collections.defaultdict(list)
+    for L_ in _BL:
+        if "KN" in L_["bands"]:
+            _po, _pi = np.array(L_["pairs"]).T; _x = np.asarray(_XSb[L_["stage"] - 1][13]); _cd[int(L_["stage"])].append(np.median(np.hypot(*(_x[_po] - _x[_pi]).T)))
+    _w = np.array([float(np.median(_cd[st])) for st in KN_ST[::-1]] + [float(os.environ.get("CUP_BUF", "3.0"))])  # bottom cup (last stage) .. top cup, buffer
+    GCUP = np.r_[1.0, 1.0 - np.cumsum(_w) / _w.sum()]; GCUP[-1] = 0.0          # plane p: fraction of the cup depth below the floor
+    print("plenum cups under the floor: stages %s, collapse %s mm -> depth fractions %s" % (KN_ST, np.round(_w[:-1][::-1], 2).tolist(), np.round(GCUP, 3).tolist()), flush=True)
+LAYERS, PL = [], [((13, 13, -float(NL2C)), zcup(_r13, 1.0) if NL2C else gz(_r13), True)]   # layer j sits between planes j and j + 1; xy = (level a, level b, f)
 def layer(lv, z, arcs, name, band, region): PL.append((lv, np.broadcast_to(z, (NV,)).astype(float), arcs)); LAYERS.append((name, band, region))
+for k in range(1, NL2C + 1): layer((13, 13, float(k - NL2C)), zcup(_r13, GCUP[k]), True, "L2c", "L2c", REG["L2c"])
+PFLOOR = NL2C
 for b in BANDS_UP:
     lo_n, hi_n = LEVNAME[b]; la, lb = LVI[lo_n], LVI[hi_n]
     zlo = gz(np.hypot(*XL[la].T)) if lo_n == "KN" else np.full(NV, ZLEV[lo_n]); zhi = np.full(NV, ZLEV[hi_n])
@@ -329,12 +352,26 @@ for lo, hi, n, nm, zlo, zhi in ((F1, np.full(NV, Z_POST), 3 * U_REF, "U1a", F1f,
     for k in range(1, n + 1):
         f = k / n; layer((14, 14, 0.0), (1 - f) * lo + f * hi, True, nm, nm, REG[nm])
         ZF[len(PL) - 1] = lambda xy, f=f, zlo=zlo, zhi=zhi: (1 - f) * zlo(xy) + f * zhi(xy)
+J_U3C = len(LAYERS)
+for k in range(1, NU3C + 1): layer((14, 14, float(k)), np.full(NV, Z_TOP + (Z_CAP - Z_TOP) * k / NU3C), True, "U3c", "U3c", REG["U3c"])
 
 # unpillow by label (rim3/bandcup.pkl): every pillow loop carries the bands it is pillowed in; a plane is pillowed when a
 # layer on either side is, a layer whose two planes differ is the cup (cup3d.py).  Loops come in stages (each on the
 # section the earlier ones left); unpillowed nodes take the 2D section's positions for that stage at the same levels.
 BCP = pickle.load(open(os.path.join(R3, "bandcup.pkl"), "rb")); LOOPS = BCP["loops"] if UNPIL else []; XS = BCP["XS"]; RS = BCP["RS"]
 NEED = np.array([[band in L["bands"] for L in LOOPS] for _, band, _ in LAYERS]).reshape(len(LAYERS), len(LOOPS))
+if NL2C:                                                  # loop of stage rank k: cup in L2c layer NL2C-2-k, pillowed above it
+    NEED[:NL2C] = False
+    for l_, L_ in enumerate(LOOPS):
+        if "KN" not in L_["bands"]: continue
+        if np.hypot(*XL[13][sorted(L_["nodes"])].T).max() <= HDL.CUP_R1: NEED[NL2C - 1 - KN_ST.index(int(L_["stage"])):NL2C, l_] = True
+        else: NEED[:NL2C, l_] = True                       # over the vanes: no room to cup, pillowed on into the lower head
+    _sh = [l_ for l_, L_ in enumerate(LOOPS) if "KN" in L_["bands"] and not NEED[0, l_]]
+    print("KN loops shed in the plenum cups: %s; pillowed on into the lower head: %d" % (dict(collections.Counter(LOOPS[l_]["kind"] for l_ in _sh)), sum("KN" in L_["bands"] for L_ in LOOPS) - len(_sh)), flush=True)
+if NU3C:                                                  # loop of stage rank k: pillowed in the plain layer and k cups, then its cup
+    NEED[J_U3C:] = False
+    for l_, L_ in enumerate(LOOPS):
+        if "U2" in L_["bands"]: NEED[J_U3C:J_U3C + 1 + U2_ST.index(int(L_["stage"])), l_] = True
 COL = np.ones((len(PL), len(LOOPS)), bool); COL[:-1] &= ~NEED; COL[1:] &= ~NEED
 LCELL = [np.array([k for k, _ in L["cells"]]) for L in LOOPS]
 LPAIR = [np.array(L["pairs"]) for L in LOOPS]
@@ -377,6 +414,7 @@ for l in range(len(LOOPS)):
             run.append(q)
         n = len(run)
         if n < 2: continue                                     # the band has no inner plane on that side: nothing to spread
+        if band == "L2c": continue                             # the plenum cups are thin: each collapses in its own layer only
         (la_, lb_, f_) = PL[p0][0]; mvn = LNODE[l][np.hypot(*(xs_at(LST[l], la_, lb_, f_) - xs_at(0, la_, lb_, f_))[LNODE[l]].T) > 0.05]
         if band in WALLN and WALLN[band] & set(mvn.tolist()): NOSPREAD += 1; continue   # never bend the pillowed band's walls
         for k, q in enumerate(run): PRE[q, l] = max(PRE[q, l], (n - k) / (n + 1.0))
@@ -396,13 +434,20 @@ def make_plane(p):
     if p in ZF:
         mv = np.flatnonzero(np.any(xy != xs_at(0, la, lb, f), axis=1))
         if len(mv): z = np.array(z, float); z[mv] = ZF[p](xy[mv])
-    if p == 0: z = gz(np.hypot(*xy.T))                  # the KN floor on its own final xy: the lower head computes s2 the same way
+    if p <= PFLOOR: z = zcup(np.hypot(*xy.T), GCUP[p]) if NL2C else gz(np.hypot(*xy.T))   # the lower head computes s2 the same way
     z = np.asarray(z, float)[rep]
-    ids = plane(xy, z, None, False)[rep]; Qa = rep[Q[alive]]
+    ids = plane(xy, z, None, False)[rep]; Qa = rep[Q[alive]]; ext = None
+    if NL2C and p <= PFLOOR:                              # the lower-head annulus continues through the cup layers
+        Y = ann_xy(xy); ext = plane(Y[NV:], zcup(np.hypot(*Y[NV:].T), GCUP[p]), None, False)
+        gid = np.r_[ids, ext]; ry = np.hypot(*Y.T)
+        for a_ in range(4):
+            u_, w_ = ANN[:, a_], ANN[:, (a_ + 1) % 4]
+            for R_ in (RC, R_CAN, R_MIDA, R_VES):
+                for i_ in np.flatnonzero((np.abs(ry[u_] - R_) < 1e-6) & (np.abs(ry[w_] - R_) < 1e-6)): ARCS.append((gid[u_[i_]], gid[w_[i_]], 0.0, 0.0, R_))
     if arcs: ARCS.extend(arcs_of(Qa, xy, ids))
     sj = csj2(xy, Qa); MINSJ[0] = min(MINSJ[0], sj.min())
     if (sj <= 0).any(): print("  plane %d: %d inverted quads (min sj %.3f)" % (p, (sj <= 0).sum(), sj.min()), flush=True)
-    return dict(ids=ids, xy=xy, z=z, rep=rep, alive=alive, lv=(la, lb, f), p=p)
+    return dict(ids=ids, xy=xy, z=z, rep=rep, alive=alive, lv=(la, lb, f), p=p, ext=ext)
 
 
 def build_layer(j, A, B):
@@ -461,6 +506,9 @@ def build_layer(j, A, B):
             print("    quad %d sj %.3f special %s z %s" % (k_, sjl[h_], bool(special[k_]) if k_ < len(special) else "-", np.round(P_[hx[sel][h_], 2], 2).tolist()), flush=True)
             for m in ls: print("      loop %d %s st %d part %s: COL A/B %d/%d PRE A/B %.2f/%.2f" % (m, LOOPS[m]["kind"], LST[m], LOOPS[m].get("part"), COL[A["p"], m], COL[B["p"], m], PRE[A["p"], m], PRE[B["p"], m]), flush=True)
     HEX.append(hx[sel]); TAG.append(rg[sel] == 1); LNAME.append(np.full(sel.sum(), name, dtype=object)); QID.append(og[sel])
+    if name == "L2c" and A["ext"] is not None:
+        g4 = lambda P_: np.r_[P_["ids"], P_["ext"]][ANN]
+        ha = np.c_[g4(A), g4(B)]; HEX.append(ha); TAG.append(np.ones(len(ha), bool)); LNAME.append(np.full(len(ha), name, dtype=object)); QID.append(np.zeros(len(ha), int))
 
 
 CUPLOG = []
@@ -494,13 +542,13 @@ PTS_ = PTS_[used]; Hs = loc[Hs]
 ARCS = np.array([(loc[u], loc[w], cx, cy, R_) for u, w, cx, cy, R_ in ARCS if loc[u] >= 0 and loc[w] >= 0])
 print("curve labels: %d stack edges on circles" % len(ARCS), flush=True)
 print("stack: %d hexes (%d fluid, %d solid), %d points (%.0fs)" % (len(Hs), (tags == "fluid").sum(), (tags == "solid").sum(), len(PTS_), time.time() - t0), flush=True)
-for nm in BANDS_UP + ["core", "U1a", "U1b", "U2"]:
+for nm in ["L2c"] + BANDS_UP + ["core", "U1a", "U1b", "U2", "U3c"]:
     m = lname == nm; print("  %-5s %8d hexes (%d fluid)" % (nm, m.sum(), (tags[m] == "fluid").sum()))
 sys.path.insert(0, REPO)
 from nekmeshpy.hexmesh import smoother as hs
 cs = hs.corner_metrics(PTS_, Hs).sj.min(1)
 print("corner sj: min %.4f, inverted %d, below 0.05: %d" % (cs.min(), (cs <= 0).sum(), (cs < 0.05).sum()), flush=True)
-for nm in BANDS_UP + ["core", "U1a", "U1b", "U2"]:
+for nm in ["L2c"] + BANDS_UP + ["core", "U1a", "U1b", "U2", "U3c"]:
     m = lname == nm
     if m.any(): print("  %-5s min sj %.4f, inverted %d" % (nm, cs[m].min(), (cs[m] <= 0).sum()))
 pickle.dump(dict(P=PTS_, H=Hs, tags=tags, layer=lname, qid=qid, chan_hex=chan_hex, arcs=ARCS), open(os.path.join(HERE, "stack_raw.pkl"), "wb"))
