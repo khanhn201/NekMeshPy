@@ -9,26 +9,29 @@ boundary block, one `'m'` curve record per curved edge) and `stack/msre_r3_cht.v
 
 This is a multi-script pipeline, not a flat example. `tests/test_examples.py` runs only the top-level
 `examples/*.py`, so it does not run this. It was developed in `scratch/kirk/v2` (`rim3h` for the 2D section, `r3`
-for the 3D stack) and copied here unchanged apart from paths. No gmsh meshing is used anywhere.
+for the 3D stack) and copied here unchanged apart from paths. The pipeline does no gmsh meshing; the one gmsh mesh
+is in a shipped input, the rim section (see *Inputs*).
 
-## Reference run (run 19, 2026-12-20)
+## Reference run (run 24, 2026-12-21)
 
 | | |
 |---|---|
-| hexes | 7,298,797 (fluid 4,869,986 = `nelgv`, graphite 2,428,811) |
-| order | 2; 5,091,153 curved edges in the `.re2` |
+| hexes | 6,892,634 (fluid 4,898,554 = `nelgv`, graphite 1,994,080) |
+| order | 2; 4,426,012 curved edges in the `.re2` |
 | connectivity | one component, watertight, conformal, no face shared by more than 2 hexes |
-| validity | 0 inverted, 0 twisted faces, **0 overlapping pairs** (exact trilinear test, 1261 s) |
-| corner map (what `.re2` stores) | min scaled Jacobian 4.28e-3; det J > 0 proved at every GLL level N=1..7 for all but 11 hexes, and those 11 are positive on a 24^3 lattice |
-| curved map (what Nek builds from the `'m'` midpoints) | 0 inverted; 3 not proved by the bound, positive when sampled |
-| `.re2` | passes parRSB's `parCon` checks for `connectivityTol` below 0.216 (default 0.2) |
-| boundary rows | velocity 1,426,248, temperature 288,894; 0 leaks, 0 rows on interior faces, 0 duplicate rows, 0 coincident wall pairs |
+| validity | 0 inverted, 0 twisted faces, **0 overlapping pairs** (exact trilinear test, 1227 s) |
+| corner map (what `.re2` stores) | min scaled Jacobian 5.97e-5; det J > 0 proved at every GLL level N=1..7 for all but 41 hexes, and those 41 are positive on a 24^3 lattice |
+| curved map (what Nek builds from the `'m'` midpoints) | 0 inverted; 1 not proved by the bound, positive when sampled |
+| `.re2` | passes parRSB's `parCon` checks for `connectivityTol` below 0.343 (default 0.2) |
+| boundary rows | velocity 1,365,748, temperature 265,246; 0 leaks, 0 rows on interior faces, 0 duplicate rows, 0 coincident wall pairs |
 
-Run on a 72-core machine: the 3D chain took 2 h (build 19 min, lower head 7 min, old parts 7 min, repair 18 min,
-BL 10 min, untwist 3 min, order 2 7 min, export 3 min, checks 40 min including the overlap report).
+Run on a 72-core machine: the 2D section took 1 h (`bandcup3` 43 min), the 3D chain 3.6 h (build 21 min, lower
+head 11 min, old parts 5 min, repair 59 min, BL 61 min, untwist 4 min, order 2 8 min, export 2 min, checks 39 min
+including the overlap report).
 
-**Solver smoke test.** nekRS v26, polynomial order 5, 468 ranks (39 Aurora nodes), `dt` 5e-6, 100 steps of the
-conjugate case: exit 0 after 341 s, CFL 0.093 to 0.101, pressure iterations 370 at step 1 and about 27 by step 50.
+**Solver smoke test (run 19, not repeated for run 24).** nekRS v26, polynomial order 5, 468 ranks (39 Aurora
+nodes), `dt` 5e-6, 100 steps of the conjugate case: exit 0 after 341 s, CFL 0.093 to 0.101, pressure iterations
+370 at step 1 and about 27 by step 50.
 
 ## Running
 
@@ -53,11 +56,12 @@ tables), never after the fact.
 
 ## Inputs
 
-- `sec/inputs.tar.zst` (10 MB, unpacked by the `inputs` stage) holds the 2D section as it stood when run 19 started:
+- `sec/inputs.tar.zst` (10 MB, unpacked by the `inputs` stage) holds the 2D section as it stood when run 24 started:
   - the regular tiling's per-level positions (`rimmesh_s.pkl`, `sectlev_<0..14>.npz`, `rimkeys.pkl`, `topo6.pkl`,
     `real.pkl`, `tabf2.pkl`);
   - the central 5x5 block (`cenmesh.pkl`, `cenlev.pkl`, `cenmerge.pkl`, `cenarr6.pkl`, `cenwalls.pkl`);
-  - the new rim (`rimmesh2.pkl`, `rimlev.pkl`, `rimwalls.pkl`, `rimnobl.pkl`);
+  - the new rim (`rimmesh2.pkl`, `rimlev.pkl`, `rimwalls.pkl`, `rimnobl.pkl`) and its material table
+    (`rimmat_new.pkl`, read by `fullmat3`);
   - the tube regions (`tubereg.pkl`);
   - `band_thick.pkl`: band thickness per quad, from an earlier stack, read by `bandcup3` and `preflight` to keep cups
     out of thin bands;
@@ -67,7 +71,10 @@ tables), never after the fact.
   fixed point: rerunning gives the same `REG["hi"]`.
 
   These were made from CAD sections of the STEP (`comp/cadsect_<z>.pkl`, a `gmsh` read of planar cuts, not shipped)
-  by the scratch scripts in `scratch/kirk/v2/rim3h`. Regenerating them is not part of `run.sh`.
+  by the scratch scripts in `scratch/kirk/v2/rim3h`; the rim by `scratch/kirk/v2/rimcleanG`. Regenerating them is
+  not part of `run.sh`.
+  - The rim's topology comes from an ILP over the CAD rim faces. Each face is then refilled with gmsh quads on its
+    own boundary nodes, so the faces meet conformally. This is the pipeline's only gmsh mesh.
 - `p1/lattice.pkl`: the per-cell classification of the 50.8 mm graphite lattice (full or cut cell, bays).
 - `p4/bore_axes.npy`, `p4/pipe_axis.npy`: the 84 inlet-bore axes and the inlet-pipe axis, measured from the STEP
   with `cad/fit_bores.py` and `cad/fit_pipe.py` (see *Re-measuring the CAD*).
@@ -87,11 +94,11 @@ stack is conformal by construction. Three regions, joined at shared nodes on the
 - **central 5x5 block** (`own` 1): its own arrangement mesh (thimbles, central posts), positioned per level from the
   CAD curve families.
 - **new rim** (`own` 2): homogeneous, no boundary layer (`rimnobl.pkl`). It is not required to follow the CAD's rim
-  details.
+  details. Every rim quad takes its material per band from `rimmat_new.pkl`.
 
 Stages:
 
-- `fullsec2.py`: splices the three regions into one section (`fullsec2.pkl`, about 75.5k quads), every level checked
+- `fullsec2.py`: splices the three regions into one section (`fullsec2.pkl`, 69,456 quads: regular 61,280, centre 2,701, rim 5,475), every level checked
   (0 inverted, min scaled Jacobian 0.15).
 - `tubesnap2.py hi_reg.pkl`: level-14 tube outlines onto their circles, with the tube disk taken from the level-0
   flood fill. The nodes on the `hi` band's material walls are held at their level-0 xy, so those walls rise
@@ -114,6 +121,8 @@ Stages:
   pillows, junction pillows). The stack collapses a loop (a "cup") in the layer where an adjacent band stops being
   labelled. Loops pillowed in `hi` are also pillowed in `U1a`, so they collapse on the flat Z_POST plane, not on the
   sloped pyramid surface.
+  - Unpillowing never moves a rim node, and moves a tiling | rim interface node by at most `IF_DMAX` (5 mm). The
+    rest of the patch is re-smoothed around it.
 - `seccheck`, in seconds rather than hours:
   - `noisland.py`: one fluid and one solid region; isolated solid pieces become fluid, sealed fluid pockets solid.
   - `preflight.py`: material pinches per band and across band planes, cups in thin bands, inverted quads.
@@ -126,9 +135,9 @@ Stages:
 
 | region | z (mm) | made by |
 |---|---|---|
-| top head: dome, outlet pipe, side branch | 2070 to 2708 | `p5/head_top.py`, `p5/skin.py` |
-| side region under the dome rim | 1947.7 to 2070 | `p5/pocket.py` |
-| stringer tops: `hi`, `U1a`, `U1b`, `U2` | 1916.24 to 2070 | `stack/build3d_r3.py` |
+| top head: dome, outlet pipe, side branch | 2077 to 2708 | `p5/head_top.py`, `p5/skin.py` |
+| side region under the dome rim | 1947.7 to 2077 | `p5/pocket.py` |
+| stringer tops: `hi`, `U1a`, `U1b`, `U2`, `U3c` | 1916.24 to 2077 | `stack/build3d_r3.py` |
 | core channels (`core`, `core_lo`) | to 1916.24 | `stack/build3d_r3.py` |
 | bottom lattice bands A..KN | about 206 to 411 | `stack/build3d_r3.py` |
 | lower head with 48 anti-swirl vanes | 25.4 to about 299 | `stack/l2/vloft.py`, `vskin_twist.py`, `vskin_ovl_fix.py` |
@@ -139,12 +148,17 @@ Stages:
   - Band planes: core|hi at 1916.24; hi|U1a on the sloped pyramid surface (Z_PYR 1986.09, apex +H); U1a|U1b at
     Z_POST 2014.48; U1b|U2 at Z_PYR_TALL 2036.89; Z_TOP 2070.
   - z spacing: `N_CORE=60` core layers; `U_REF=2` for the stringer-top zones.
+  - **Plenum cups (`L2c`):** the loops pillowed in KN are shed in cup layers under the KN floor, one layer per loop
+    stage, `CUP_D` (36 mm) deep in the open plenum inside r = 400 mm. Over the vanes the depth is `CUP_DV` (3 mm); there
+    the loops stay pillowed into the lower head. In run 24, 608 loops were shed and 1284 stayed pillowed.
+  - **Top cups (`U3c`):** the stack runs on to `Z_CAP` (2077) above Z_TOP. The U2 pillows are shed there, one cup per
+    stage, so the top head starts on an unpillowed cap.
   - A plane is pillowed when a band on either side of it is labelled in `bandcup.pkl`. The cup goes in the layer
     whose two planes differ. When a cup collapse spreads, a spread that would move a wall node of the pillowed band is
-    refused (612 refusals in run 19).
-  - **`RIM_FLAT`:** the 64 stringers the new rim cuts have no apex node or ridge edges there. They get a flat top at
+    refused (612 refusals in run 24).
+  - **`RIM_FLAT`:** the stringers the new rim cuts have no apex node or ridge edges there. They get a flat top at
     the pyramid base instead of a lopsided pyramid.
-  - Also writes the lower-head section (`l2sec.pkl`, `head_sec.pkl`) and the z = 2070 cap section (`p1_section.pkl`).
+  - Also writes the lower-head section (`l2sec.pkl`, `head_sec.pkl`) and the `Z_CAP` cap section (`p1_section.pkl`).
 - `l2/`: the lower head and its vanes, lofted as a skin onto the vane surfaces, with a twist-aware untangle and an
   exact-test overlap repair. These are copies of the `p4` lower-head scripts adapted to the new section.
 - `links` (in `run.sh`): hands the stack's interface sections to the old parts.
@@ -181,11 +195,11 @@ Stages:
 | name | faces | velocity (fluid elements) | temperature (all elements) |
 |---|---|---|---|
 | inlet | 260 | `v  ` 1 | `t  ` 1 |
-| outlet | 192 | `O  ` 2 | `O  ` 2 |
-| wall | 224,794 | `W  ` 3 | `I  ` 3 |
+| outlet | 96 | `O  ` 2 | `O  ` 2 |
+| wall | 201,174 | `W  ` 3 | `I  ` 3 |
 | channel | 820,832 | `W  ` 4 | conformal (`E  `) |
-| interface | 380,170 | `W  ` 5 | conformal (`E  `) |
-| solid_wall | 63,648 | -- | `I  ` 4 |
+| interface | 343,386 | `W  ` 5 | conformal (`E  `) |
+| solid_wall | 63,716 | -- | `I  ` 4 |
 
 - `channel` is the fluid/graphite interface on a fuel-channel wall. `interface` is every other fluid/graphite face:
   pyramid and post tops, rim, bore rings.
@@ -213,7 +227,7 @@ Stages:
 - Floating-point results differ slightly between machines, and the iterative smoothers amplify that. The fragile
   steps are therefore guarded rather than trusted: untangles, the overlap repair, BL shrinking and `untwist` all
   re-check what they produce.
-- The 2D chain was rerun on another machine from the shipped inputs (`TO=stage`). It reproduced run 19's section:
+- The 2D chain was rerun on another machine from the shipped inputs (`TO=stage`). It reproduced run 19's section (from run 19's inputs):
   identical quads, materials and all 3528 pillow loops, with node positions within 0.3 µm (the re-smoothed level 14).
   The pickles are not byte-identical: set ordering and last-digit floats differ.
 - An xz cut exactly on a node row (for example y = 63.5) draws false gaps and false asymmetry; cut off the row.

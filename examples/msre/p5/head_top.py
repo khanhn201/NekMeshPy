@@ -16,7 +16,7 @@ from nekmeshpy.core.fields import gll_nodes
 from scipy.spatial import cKDTree
 
 ORDER = int(os.environ.get("ORDER", "2"))
-Z0 = 2070.0                                   # core cap
+Z0 = float(os.environ.get("Z_CAP", "2070.0"))                  # core cap (the stack top)
 RC = 704.85
 CK, RK = np.array([646.556, 2019.62]), 88.867          # knuckle
 CD, RD = np.array([-67.473, 854.55]), 1455.246          # dish
@@ -26,7 +26,7 @@ RP = 136.54                                            # outlet pipe
 ZT = 2708.1                                            # top plate
 ZB, RB, XE = 2561.9, 64.1, 635.0                       # branch axis height, radius, outlet plane
 D0 = 10.0                                              # skin thickness
-H_RIM = 9.0                                            # inner volume's rim height above the cap
+H_RIM = float(os.environ.get("H_RIM", "9.0"))                                       # inner volume's rim height above the cap
 K_DOME = int(os.environ.get("K_DOME", "12"))
 R_SEL = 118.0
 R_PULL = 120.0                                         # outline pulled to this radius
