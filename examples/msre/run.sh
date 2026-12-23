@@ -69,5 +69,5 @@ st bl        $V bash -c "${KEEP_FLIP:+:} rm -f bl_flip.npy; for p in 1 2 3 4; do
 st untwist   $V bash -c "NPROC=48 $PY untwist.py pillowed.pkl pillowed_ut.pkl && mv pillowed_ut.pkl pillowed.pkl"
 st order2    $V env L2DIR=$V/l2 $PY order2v2.py $ROOT pillowed.pkl msre_r3_o2
 st export    $V $PY export2.py msre_r3_o2.pkl msre_r3_cht --vtu
-st checks    $V bash -c "$PY $ROOT/p4/re2check.py msre_r3_cht.re2; $PY $ROOT/finish/bc_check.py msre_r3_cht.re2; $PY $ROOT/finish/jac_cert.py msre_r3_cht.re2 msre_r3_cht"
+st checks    $V bash -c "$PY $ROOT/p4/re2check.py msre_r3_cht.re2; $PY $ROOT/finish/bc_check.py msre_r3_cht.re2; $PY $ROOT/finish/jac_cert.py msre_r3_cht.re2 msre_r3_cht; $PY wallcheck.py assembled_r.pkl msre_r3_o2.pkl"
 echo "== done $(date +%H:%M:%S)"

@@ -43,6 +43,9 @@ if not tw: pickle.dump(D, open(sys.argv[2], "wb")); sys.exit(0)
 bnode = np.zeros(len(X), bool); bf = hexmesh.boundary_faces(m) if hasattr(hexmesh, "boundary_faces") else None
 FF = H[:, FPT].reshape(-1, 4); k_ = np.sort(FF, 1); kv = np.ascontiguousarray(k_).view(np.dtype((np.void, k_.dtype.itemsize * 4))).ravel()
 u_, cnt = np.unique(kv, return_counts=True); once = np.isin(kv, u_[cnt == 1]); bnode[np.unique(FF[once])] = True
+_sf = np.repeat(np.asarray(m.element_tags.to_dense()) == "solid", 6); _o = np.argsort(kv, kind="stable"); _kv = kv[_o]
+_i = np.flatnonzero((_kv[1:] == _kv[:-1]) & (_sf[_o][1:] != _sf[_o][:-1]))
+bnode[np.unique(FF[_o[_i]])] = True                   # the fluid | solid walls stay where they are too
 vo = np.argsort(H.ravel(), kind="stable"); vs_ = np.searchsorted(H.ravel()[vo], np.arange(len(X) + 1))
 def cells_at(vs): return np.unique(np.concatenate([vo[vs_[v]:vs_[v + 1]] // 8 for v in vs]))
 def solve(cs, Xc):
