@@ -12,24 +12,24 @@ This is a multi-script pipeline, not a flat example. `tests/test_examples.py` ru
 for the 3D stack) and copied here unchanged apart from paths. The pipeline does no gmsh meshing; the one gmsh mesh
 is in a shipped input, the rim section (see *Inputs*).
 
-## Reference run (run 24, 2026-12-21)
+## Reference run (run 27, 2026-12-22)
 
 | | |
 |---|---|
-| hexes | 6,892,634 (fluid 4,898,554 = `nelgv`, graphite 1,994,080) |
-| order | 2; 4,426,012 curved edges in the `.re2` |
+| hexes | 8,239,106 (fluid 5,455,362 = `nelgv`, graphite 2,783,744) |
+| order | 2; 5,897,704 curved edges in the `.re2` |
 | connectivity | one component, watertight, conformal, no face shared by more than 2 hexes |
-| validity | 0 inverted, 0 twisted faces, **0 overlapping pairs** (exact trilinear test, 1227 s) |
-| corner map (what `.re2` stores) | min scaled Jacobian 5.97e-5; det J > 0 proved at every GLL level N=1..7 for all but 41 hexes, and those 41 are positive on a 24^3 lattice |
+| validity | 0 inverted, 0 twisted faces, **0 overlapping pairs** (exact trilinear test, 1463 s) |
+| corner map (what `.re2` stores) | min scaled Jacobian 5.97e-5; det J > 0 proved at every GLL level N=1..7 for all but 4 hexes, and those 4 are positive on a 24^3 lattice |
 | curved map (what Nek builds from the `'m'` midpoints) | 0 inverted; 1 not proved by the bound, positive when sampled |
-| `.re2` | passes parRSB's `parCon` checks for `connectivityTol` below 0.343 (default 0.2) |
-| boundary rows | velocity 1,365,748, temperature 265,246; 0 leaks, 0 rows on interior faces, 0 duplicate rows, 0 coincident wall pairs |
+| `.re2` | passes parRSB's `parCon` checks for `connectivityTol` below 0.388 (default 0.2) |
+| boundary rows | velocity 1,406,564, temperature 290,862; 0 leaks, 0 rows on interior faces, 0 duplicate rows, 0 coincident wall pairs |
 
-Run on a 72-core machine: the 2D section took 1 h (`bandcup3` 43 min), the 3D chain 3.6 h (build 21 min, lower
-head 11 min, old parts 5 min, repair 59 min, BL 61 min, untwist 4 min, order 2 8 min, export 2 min, checks 39 min
-including the overlap report).
+Run on a 72-core machine: the 2D section took 55 min (`bandcup3` 40 min), the 3D chain 3.4 h (build 20 min, lower
+head 13 min, old parts 7 min, assemble 4 min, repair 63 min, BL 25 min, untwist 3 min, order 2 20 min, export 3 min,
+checks 44 min including the overlap report).
 
-**Solver smoke test (run 19, not repeated for run 24).** nekRS v26, polynomial order 5, 468 ranks (39 Aurora
+**Solver smoke test (run 19, not repeated for run 27).** nekRS v26, polynomial order 5, 468 ranks (39 Aurora
 nodes), `dt` 5e-6, 100 steps of the conjugate case: exit 0 after 341 s, CFL 0.093 to 0.101, pressure iterations
 370 at step 1 and about 27 by step 50.
 
@@ -56,7 +56,7 @@ tables), never after the fact.
 
 ## Inputs
 
-- `sec/inputs.tar.zst` (10 MB, unpacked by the `inputs` stage) holds the 2D section as it stood when run 24 started:
+- `sec/inputs.tar.zst` (8 MB, unpacked by the `inputs` stage) holds the 2D section as it stood when run 27 started:
   - the regular tiling's per-level positions (`rimmesh_s.pkl`, `sectlev_<0..14>.npz`, `rimkeys.pkl`, `topo6.pkl`,
     `real.pkl`, `tabf2.pkl`);
   - the central 5x5 block (`cenmesh.pkl`, `cenlev.pkl`, `cenmerge.pkl`, `cenarr6.pkl`, `cenwalls.pkl`);
@@ -71,7 +71,8 @@ tables), never after the fact.
   fixed point: rerunning gives the same `REG["hi"]`.
 
   These were made from CAD sections of the STEP (`comp/cadsect_<z>.pkl`, a `gmsh` read of planar cuts, not shipped)
-  by the scratch scripts in `scratch/kirk/v2/rim3h`; the rim by `scratch/kirk/v2/rimcleanG`. Regenerating them is
+  by the scratch scripts in `scratch/kirk/v2/rim3h`; the rim by `scratch/kirk/v2/rimcleanG`; the stringer apex
+  O-grids by `scratch/apex4/apex_ogrid.py` (`APEX_SEAM_DEG=45`, both O-grid multipliers 0.8). Regenerating them is
   not part of `run.sh`.
   - The rim's topology comes from an ILP over the CAD rim faces. Each face is then refilled with gmsh quads on its
     own boundary nodes, so the faces meet conformally. This is the pipeline's only gmsh mesh.
@@ -89,7 +90,8 @@ stack is conformal by construction. Three regions, joined at shared nodes on the
 (`own` 0 / 1 / 2):
 
 - **regular tiling** (`own` 0): one template per 50.8 mm stringer cell. Stringer: square, ring, circle, pillow ring,
-  8-kite star. Joint: a 4-row strip with the fuel-channel stadium. Junction: a 16-node square. Each level puts the
+  and at the apex a 4-quadrant O-grid (16 quads, the coarsest `quadrant_ogrid`) with its seams on the diagonals, so
+  the four pyramid ridges are mesh edges. Joint: a 4-row strip with the fuel-channel stadium. Junction: a 16-node square. Each level puts the
   template nodes on that band's real features (pins, slots, plates, posts).
 - **central 5x5 block** (`own` 1): its own arrangement mesh (thimbles, central posts), positioned per level from the
   CAD curve families.
@@ -98,8 +100,8 @@ stack is conformal by construction. Three regions, joined at shared nodes on the
 
 Stages:
 
-- `fullsec2.py`: splices the three regions into one section (`fullsec2.pkl`, 69,456 quads: regular 61,280, centre 2,701, rim 5,475), every level checked
-  (0 inverted, min scaled Jacobian 0.15).
+- `fullsec2.py`: splices the three regions into one section (`fullsec2.pkl`, 73,424 quads: regular 65,248, centre 2,701, rim 5,475), every level checked
+  (0 inverted, min scaled Jacobian 0.057, in the rim).
 - `tubesnap2.py hi_reg.pkl`: level-14 tube outlines onto their circles, with the tube disk taken from the level-0
   flood fill. The nodes on the `hi` band's material walls are held at their level-0 xy, so those walls rise
   vertically through `hi` instead of leaning into the level-14 smoothing.
@@ -121,6 +123,9 @@ Stages:
   pillows, junction pillows). The stack collapses a loop (a "cup") in the layer where an adjacent band stops being
   labelled. Loops pillowed in `hi` are also pillowed in `U1a`, so they collapse on the flat Z_POST plane, not on the
   sloped pyramid surface.
+  - The apex O-grid's ring (the stringer's pin pillow ring) is never collapsed, so the O-grid always sits on the
+    stringer square with the ridges on its edges. Collapsing it puts each quadrant's hub on the square's side (a 180°
+    corner).
   - Unpillowing never moves a rim node, and moves a tiling | rim interface node by at most `IF_DMAX` (5 mm). The
     rest of the patch is re-smoothed around it.
 - `seccheck`, in seconds rather than hours:
@@ -150,12 +155,12 @@ Stages:
   - z spacing: `N_CORE=60` core layers; `U_REF=2` for the stringer-top zones.
   - **Plenum cups (`L2c`):** the loops pillowed in KN are shed in cup layers under the KN floor, one layer per loop
     stage, `CUP_D` (36 mm) deep in the open plenum inside r = 400 mm. Over the vanes the depth is `CUP_DV` (3 mm); there
-    the loops stay pillowed into the lower head. In run 24, 608 loops were shed and 1284 stayed pillowed.
+    the loops stay pillowed into the lower head. In run 27, 608 loops were shed and 1276 stayed pillowed.
   - **Top cups (`U3c`):** the stack runs on to `Z_CAP` (2077) above Z_TOP. The U2 pillows are shed there, one cup per
     stage, so the top head starts on an unpillowed cap.
   - A plane is pillowed when a band on either side of it is labelled in `bandcup.pkl`. The cup goes in the layer
     whose two planes differ. When a cup collapse spreads, a spread that would move a wall node of the pillowed band is
-    refused (612 refusals in run 24).
+    refused (612 refusals in run 27).
   - **`RIM_FLAT`:** the stringers the new rim cuts have no apex node or ridge edges there. They get a flat top at
     the pyramid base instead of a lopsided pyramid.
   - Also writes the lower-head section (`l2sec.pkl`, `head_sec.pkl`) and the `Z_CAP` cap section (`p1_section.pkl`).
@@ -168,7 +173,7 @@ Stages:
     every weld is conformal.
 - `assemble2.py`: merges everything (linear) and names every face. Then:
   - `repair.py`: interior-node repair of folded hexes with the toolkit hex optimizer.
-  - `repair_top.py`: the 8 top-head skin hexes at the dome flat / outlet pipe corner.
+  - `repair_top.py`: top-head skin hexes at the dome flat / outlet pipe corner (none were left in run 27).
 - `bl_pillow.py`: the boundary layer. One pillow of hexes on the fluid side of every fluid/graphite face, 0.762 mm
   thick, at most 30% of the shortest fluid edge.
   - Groups end at every band plane where the walls above and below face apart: core | core_lo | A | B | C..D | E |
@@ -196,9 +201,9 @@ Stages:
 |---|---|---|---|
 | inlet | 260 | `v  ` 1 | `t  ` 1 |
 | outlet | 96 | `O  ` 2 | `O  ` 2 |
-| wall | 201,174 | `W  ` 3 | `I  ` 3 |
+| wall | 226,790 | `W  ` 3 | `I  ` 3 |
 | channel | 820,832 | `W  ` 4 | conformal (`E  `) |
-| interface | 343,386 | `W  ` 5 | conformal (`E  `) |
+| interface | 358,586 | `W  ` 5 | conformal (`E  `) |
 | solid_wall | 63,716 | -- | `I  ` 4 |
 
 - `channel` is the fluid/graphite interface on a fuel-channel wall. `interface` is every other fluid/graphite face:
@@ -211,6 +216,8 @@ Stages:
 
 - **New rim:** homogeneous and no-BL. It does not reproduce the CAD's near-rim channels.
 - **Rim stringer tops:** flat (`RIM_FLAT`), not pyramids.
+- **Apex O-grid ring kept through the whole stack:** the pin pillow ring is not unpillowed anywhere, including the
+  pyramid tops. This costs hexes: the stack is 5.76M hexes against 4.68M with the ring collapsed (run 24).
 - **F2 tab ends:** fluid, decided by `tab_end_labels.py`, not by a geometric rule.
 - **F0 neck at (0, ±25):** fully fluid in the CAD. `f0strip` makes its middle 4 quads solid, because there the F0
   flats coincide with the H plate edge, which would be an edge pinch.
@@ -232,6 +239,9 @@ Stages:
   The pickles are not byte-identical: set ordering and last-digit floats differ.
 - An xz cut exactly on a node row (for example y = 63.5) draws false gaps and false asymmetry; cut off the row.
   Likewise slice at y = 0.01, not y = 0.
+- The top head's column outline (`head_top.column_mask`) must have no concave corner: `skin.py` maps the outline onto
+  the outlet pipe, and a dome quad with 3 corners on it then gets a corner past 180°, one inverted skin hex each.
+  The mask's cleanup fills them. Capping how far it grows brings them back (32 inverted in a test run).
 - `run.sh` writes the stack's interface sections into `p1/`, `p4/` and `p5/` (gitignored). A rerun from `dc`
   onward uses whatever `links` last wrote.
 

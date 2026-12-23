@@ -509,7 +509,14 @@ middle of the pipe. The geometry was identical and only the boundary block gave 
 
 `docs/user/` is the long form (`concepts.md`, `architecture.md`, `conventions.md`).
 
-## User instructions, always confirm with user before modifying
+
+# User instructions, always confirm with user before modifying
+## Good practices
+- For very complex geometries, mesh linear mesh first before upping to 2nd order.
+This ensure the linear mesh is always clean and 2nd order mesh nicely set from midpoints.
+(to be built into the toolkit)
+
+## Misc
 - Git: When make a PR, always PR to main
 - When attempting to web search, do it from local machine since Claude API server do not have access
 to internet
