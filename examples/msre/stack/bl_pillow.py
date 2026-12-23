@@ -325,6 +325,29 @@ for it in range(int(os.environ.get("BL_SHRINK", "8"))):                # thin th
 copies = np.zeros(len(X2), bool); copies[len(X):] = True
 wallv = np.zeros(len(X2), bool); wallv[np.unique(BLH[:, :4])] = True          # the solid-side face nodes stay put
 inner_f = np.zeros(len(X2), bool); inner_f[np.unique(H2[:E][fluid])] = True    # nodes of the (rewired) fluid hexes
+sol2 = tags2 == "solid"
+WALL_DEG = float(os.environ.get("WALL_DEG", "30"))
+def wall_constraints(near, sub_v, loc, fz_):
+    """the fluid | solid walls inside a repair patch: a node on one smooth wall slides on it (the patch's wall faces as
+    they are now, a triangle surface), a node where walls meet at an edge or corner is frozen; nothing leaves its wall."""
+    Hl = loc[H2[near]]; F_ = Hl[:, FACES].reshape(-1, 4); sf = np.repeat(sol2[near], 6)
+    k_ = np.sort(F_, 1); o_ = np.lexsort(k_.T[::-1]); k_, F_, sf = k_[o_], F_[o_], sf[o_]
+    i_ = np.flatnonzero((k_[1:] == k_[:-1]).all(1) & (sf[1:] != sf[:-1]))
+    WF = np.where(sf[i_][:, None], F_[i_], F_[i_ + 1])                 # each wall face as its solid hex sees it (outward)
+    if not len(WF): return [hs.Frozen(fz_)], np.zeros(0, np.int64), None
+    P_ = X2[sub_v]; n_ = np.cross(P_[WF[:, 2]] - P_[WF[:, 0]], P_[WF[:, 3]] - P_[WF[:, 1]]); n_ /= np.linalg.norm(n_, axis=1)[:, None]
+    nv = collections.defaultdict(list)
+    for f, q in enumerate(WF):
+        for v in q: nv[int(v)].append(n_[f])
+    smooth, edge = [], []
+    ct = np.cos(np.radians(WALL_DEG))
+    for v, ns in nv.items():
+        ns = np.array(ns); (smooth if (ns @ ns.T).min() > ct else edge).append(v)
+    S = hs.surface_from_trimesh(P_, np.r_[WF[:, [0, 1, 2]], WF[:, [0, 2, 3]]])
+    fz2 = np.union1d(fz_, np.array(edge, np.int64)); sl = np.setdiff1d(np.array(smooth, np.int64), fz2)
+    return [hs.Frozen(fz2)] + ([hs.OnSurface(sl, S)] if len(sl) else []), np.array(sorted(nv), np.int64), S
+WALL_TOL = float(os.environ.get("WALL_TOL", "0.01"))
+wall_off = 0.0
 RINGS = int(os.environ.get("BL_RINGS", "3"))
 REP_THR = float(os.environ.get("REP_THR", "0.0"))                          # repair the inverted hexes only
 REP_ALL = os.environ.get("REP_ALL", "1") == "1"
@@ -346,12 +369,16 @@ for rnd in range(int(os.environ.get("BL_ROUNDS", "4"))):
     rim_ = np.zeros(len(sub_v), bool); rim_[np.unique(u_[cn_ == 1])] = True
     cut_ = rim_ & ~onb[orig[sub_v]]
     fz_ = np.flatnonzero(~np.isin(np.arange(len(sub_v)), loc[fv]) | cut_)
-    res = hs.resolve(sm, [hs.Frozen(fz_)], boundary="slide" if REP_ALL else "frozen")
+    cons_, wv_, S_ = wall_constraints(near, sub_v, loc, fz_)
+    res = hs.resolve(sm, cons_, boundary="slide" if REP_ALL else "frozen")
     sched = (hs.untangle_schedule() if (sj[near] <= 0).any() else []) + [("optimize", {"iters": 80, "samples": 3})]
     sm2, _ = hs.run_schedule(sm, res, sched)
     Xn = np.asarray(sm2.points); sj_new = hs.corner_metrics(Xn, loc[H2[near]]).sj.min(1)
     if sj_new.min() > sj[near].min() or (sj_new <= 0).sum() < (sj[near] <= 0).sum():
         ring_ = np.flatnonzero(np.isin(H2, sub_v).any(1)); tw0_ = twisted(X2, H2[ring_]); Xb_ = X2.copy()
+        if len(wv_):                                         # the walls did not move off themselves
+            mv_ = wv_[np.linalg.norm(Xn[wv_] - X2[sub_v][wv_], axis=1) > 0]
+            if len(mv_): wall_off = max(wall_off, float(np.linalg.norm(S_.project(Xn[mv_]) - Xn[mv_], axis=1).max()))
         X2[sub_v] = Xn
         for _ in range(20):                                  # cells the patch twisted: their nodes go back, until none are
             nt_ = ring_[twisted(X2, H2[ring_]) & ~tw0_]
@@ -360,6 +387,8 @@ for rnd in range(int(os.environ.get("BL_ROUNDS", "4"))):
     sj = hs.corner_metrics(X2, H2).sj.min(1)
     print("repair %d: patch %d hexes, %d free nodes -> min sj %.4f, inverted %d, below 0.05: %d (%.0fs)" % (
         rnd, len(near), len(fv), sj.min(), (sj <= 0).sum(), (sj < 0.05).sum(), time.time() - t0), flush=True)
+    print("  walls: %d wall nodes in the patch, largest distance of a moved one off its wall %.2e mm" % (len(wv_), wall_off), flush=True)
+    if wall_off > WALL_TOL: raise SystemExit("BL repair moved a wall node %.3g mm off its wall (WALL_TOL %g)" % (wall_off, WALL_TOL))
 if os.environ.get("BL_DUMP"):
     bad_ = np.flatnonzero(sj <= 0); cA = X2[H2[bad_]].mean(1)
     pickle.dump(dict(c=cA, sj=sj[bad_], layer=layer2[bad_], part=part2[bad_], isbl=bad_ >= E, ncopy=(H2[bad_] >= len(X)).sum(1),

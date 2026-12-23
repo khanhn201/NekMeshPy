@@ -12,24 +12,26 @@ This is a multi-script pipeline, not a flat example. `tests/test_examples.py` ru
 for the 3D stack) and copied here unchanged apart from paths. The pipeline does no gmsh meshing; the one gmsh mesh
 is in a shipped input, the rim section (see *Inputs*).
 
-## Reference run (run 28, 2026-12-22)
+## Reference run (run 29, 2026-12-23)
 
 | | |
 |---|---|
 | hexes | 8,438,962 (fluid 5,504,818 = `nelgv`, graphite 2,934,144) |
-| order | 2; 6,025,880 curved edges in the `.re2` |
+| order | 2; 6,028,240 curved edges in the `.re2` |
 | connectivity | one component, watertight, conformal, no face shared by more than 2 hexes |
-| validity | 0 inverted, 0 twisted faces, **0 overlapping pairs** (exact trilinear test, 1573 s) |
-| corner map (what `.re2` stores) | min scaled Jacobian 5.97e-5; det J > 0 proved at every GLL level N=1..7 for all but 3 hexes, and those 3 are positive on a 24^3 lattice |
+| validity | 0 inverted, 0 twisted faces, **0 overlapping pairs** (exact trilinear test, 1560 s) |
+| corner map (what `.re2` stores) | min scaled Jacobian 5.97e-5; det J > 0 proved at every GLL level N=1..7 for all but 1 hex, and that one is positive on a 24^3 lattice |
 | curved map (what Nek builds from the `'m'` midpoints) | 0 inverted; det J > 0 proved for every hex |
+| walls | every fluid/graphite wall node within 0.0075 mm of its wall as built (`wallcheck.py`; 859 slid along it, by at most 1.43 mm) |
 | `.re2` | passes parRSB's `parCon` checks for `connectivityTol` below 0.388 (default 0.2) |
 | boundary rows | velocity 1,414,884, temperature 291,246; 0 leaks, 0 rows on interior faces, 0 duplicate rows, 0 coincident wall pairs |
 
-Run on a 72-core machine: the 2D section took 56 min (`bandcup3` 40 min), the 3D chain 3.7 h (build 24 min, lower
-head 14 min, old parts 7 min, assemble 6 min, repair 37 min, BL 64 min, untwist 4 min, order 2 20 min, export 2 min,
-checks 47 min including the overlap report).
+Run on a 72-core machine: the 2D section took 56 min (`bandcup3` 40 min), the 3D chain 3.0 h (build 24 min, lower
+head 14 min, old parts 7 min, assemble 6 min, repair 37 min, BL 21 min, untwist 4 min, order 2 20 min, export 3 min,
+checks 47 min including the overlap report). Run 29 restarted at `bl` from run 28's checkpoint (the same section and
+stack up to `assembled_r.pkl`); the stages before it are run 28's.
 
-**Solver smoke test (run 19, not repeated for run 28).** nekRS v26, polynomial order 5, 468 ranks (39 Aurora
+**Solver smoke test (run 19, not repeated for run 29).** nekRS v26, polynomial order 5, 468 ranks (39 Aurora
 nodes), `dt` 5e-6, 100 steps of the conjugate case: exit 0 after 341 s, CFL 0.093 to 0.101, pressure iterations
 370 at step 1 and about 27 by step 50.
 
@@ -183,8 +185,11 @@ Stages:
     F3..F0 | H..lower head and downcomer.
   - The no-BL rim and the outer walls get no layer.
   - Copies are shrunk where they would fold a cell, then checked on a 12^3 lattice per layer hex.
+  - The cells still inverted are repaired by the toolkit optimizer on a patch around them. A wall node in the patch
+    slides on its wall (the patch's wall faces as a triangle surface); a node where walls meet at more than
+    `WALL_DEG` (30°) is frozen. The run stops if a moved wall node ends up more than `WALL_TOL` (0.01 mm) off it.
 - `untwist.py`: a cell with a twisted face is invalid. Its interior nodes, plus a ring if needed, are moved to maximise
-  the worst of twist margin and scaled Jacobian.
+  the worst of twist margin and scaled Jacobian. Boundary and fluid/graphite wall nodes never move.
 - `order2v2.py`: order 2.
   - Edge midpoints of the old order-2 parts are taken exactly (matched by corners).
   - Stack edges on circles take the arc point: pins, posts, tubes, rim rings, channel stadium caps.
@@ -197,6 +202,9 @@ Stages:
   - `finish/jac_cert.py`: proves det J > 0 at every GLL level N=1..7 with a Bernstein bound, on the corner map and on
     the curved map Nek builds from the `'m'` midpoints. It also runs `hexmesh.report`'s topology and exact overlap
     checks.
+  - `stack/wallcheck.py`: every fluid/graphite wall node of `assembled_r.pkl` (the stack before the boundary layer)
+    must lie on its wall in the final mesh, measured against the bilinear wall faces as they were. It fails above
+    `WALL_TOL` (0.01 mm).
 
 ### Faces and boundary conditions
 
@@ -246,6 +254,11 @@ Stages:
 - The top head's column outline (`head_top.column_mask`) must have no concave corner: `skin.py` maps the outline onto
   the outlet pipe, and a dome quad with 3 corners on it then gets a corner past 180°, one inverted skin hex each.
   The mask's cleanup fills them. Capping how far it grows brings them back (32 inverted in a test run).
+- **Validity checks say nothing about where the walls are.** Runs 27 and 28 passed every check above except
+  `wallcheck` (added after them) with 1796 wall nodes up to 20 mm off their walls, near the rim (r 620 to 693,
+  z 1850 to 2000, and a few at z 410). The BL repair let wall nodes move freely, and `untwist` held only the domain
+  boundary. The channel fluid bulged into the graphite, visible as kite-shaped channels in an xy cut. Anything that
+  moves nodes must keep them on their walls, and `wallcheck` must pass.
 - `run.sh` writes the stack's interface sections into `p1/`, `p4/` and `p5/` (gitignored). A rerun from `dc`
   onward uses whatever `links` last wrote.
 
