@@ -80,6 +80,22 @@ def find_loops(Qs, cells_list):
     return out
 
 
+def polar_fill(xy, i, o, inner):
+    """apex disc: the enclosed nodes scale about the disc centre, from the inner loop i (along each ray) to the outer
+    loop o's inscribed radius, so the O-grid keeps its shape; the layer next to the loop takes the circle -> square."""
+    c = xy[i].mean(0); ai = np.arctan2(*(xy[i] - c).T[::-1]); srt = np.argsort(ai); ai = ai[srt]; Pi = xy[i][srt] - c
+    rho_o = np.hypot(*(xy[o] - c).T).min()
+
+    def ray(P, A, a):
+        j = (np.searchsorted(A, a) - 1) % len(A); p, q = P[j], P[(j + 1) % len(A)]
+        dn = np.array([np.cos(a), np.sin(a)]); return np.linalg.solve(np.array([dn, p - q]).T, p)[0]
+    out = []
+    for v in inner:
+        d = xy[v] - c; r = np.hypot(*d)
+        out.append(xy[v] if r < 1e-9 else c + d * rho_o / ray(Pi, ai, np.arctan2(d[1], d[0])))
+    return np.array(out)
+
+
 def unpillowed_xy(xy, Qs, Ls, hold, line_y=None):
     """positions on section Qs with the loops Ls (section-local cells / S) unpillowed; hold: nodes never moved;
     line_y {node: y}: template rows that stay on their straight line y (the F2 tab rows of tabf2), sliding along it."""
@@ -89,7 +105,8 @@ def unpillowed_xy(xy, Qs, Ls, hold, line_y=None):
         for v in q: vq_[v].append(k)
     for L in Ls:
         o, i = np.array(L["pairs"]).T; d = xy[o] - xy[i]
-        if len(L["inner"]): xy[L["inner"]] += L["W"] @ d
+        if len(L["inner"]) and L["part"][0] in ("disk", "ring"): xy[L["inner"]] = polar_fill(xy, i, o, L["inner"])
+        elif len(L["inner"]): xy[L["inner"]] += L["W"] @ d
         xy[i] = xy[o]; rp[i] = o
     for v, y in line_y.items(): xy[v, 1] = y
     patch = set()                                     # every poor enclosure + the cells around its outer nodes, one smoother run
@@ -172,7 +189,6 @@ for si, sel in enumerate(STAGE_SEL if GEO else []):
     LABs = [LAB[k] for k in ks]
     cand = find_loops(Qs, [cells for closed, cells in chords(Qs) if closed and sel({nm(LABs[k]) for k, _ in cells})
                            and not (si == 0 and LABs[cells[0][0]][0] == "junc" and isinstance(LABs[cells[0][0]][1], tuple))
-                           and not (si == 0 and {nm(LABs[k]) for k, _ in cells} == {"disk:ring"})   # the apex O-grid ring: never collapsed (its 45 deg core needs it on the stringer square)
                            and not (si == 2 and any(LABs[k][0] == "junc" and isinstance(LABs[k][1], tuple) for k, _ in cells))])   # rows through a rim terminal junction stay pillowed everywhere: not loops
     while cand:                                       # passes: loops may share only nodes that are outer in all of them
         role = collections.defaultdict(set)
